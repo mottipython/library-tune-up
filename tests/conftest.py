@@ -22,6 +22,10 @@ def tones(tmp_path_factory):
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=frequency={freq}:duration={secs}", *args, str(p)],
                        check=True)
         out[name] = p
+    song = "aevalsrc=0.5*sin(2*PI*t*(300+200*sin(1.3*t)))+0.3*sin(2*PI*t*(900+300*sin(0.7*t))):d=25"
+    for name, args in [("song.mp3", ["-b:a", "128k"]), ("song.flac", [])]:  # same music, two encodings
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", song, *args, str(d / name)], check=True)
+        out[name] = d / name
     return out
 
 

@@ -31,7 +31,9 @@ You never edit audio files or tags directly. You never move files yourself. Ever
 2. **Propose**: pick one kind of problem and write its proposal file:
    `tuneup propose <kind>` (titles, numbers-years, casing, genres, mb-ids, live-names, sets,
    mystery-tracks, duplicates), or the specialised planners `tuneup live plan`, `tuneup mb lookup`,
-   `tuneup reorg plan`, `tuneup covers prompts`, `tuneup soulseek assemble`.
+   `tuneup reorg plan`, `tuneup merge-shows plan`, `tuneup covers prompts`, `tuneup soulseek assemble`.
+   Some files come prefilled (genres from the album's or artist's majority, venues from phish.in):
+   check those rows like any other.
 3. **Fill the judgment columns**: open the TSV and, for each row you can decide, fill
    - `new`: the value you propose (`<clear>` removes a tag),
    - `confidence`: HIGH (an authoritative source says exactly this), MEDIUM (good source, some inference),
@@ -50,7 +52,8 @@ You never edit audio files or tags directly. You never move files yourself. Ever
    summary is approval of what you showed, not of rows you did not show.
 6. **Apply**: `tuneup apply FILE --dry-run`, show the result, then `tuneup apply FILE`.
    It refuses the whole file if any `old` no longer matches; re-propose rather than editing `old`.
-7. **Audit again**, report before/after numbers, update HANDOFF.md and `tuneup note`.
+7. **Audit again**, report before/after numbers, update HANDOFF.md and `tuneup note`. When the human
+   is happy with the state, `tuneup audit --accept` makes it the baseline for the weekly check.
 8. If the human runs Navidrome: `tuneup rescan`.
 
 Do one kind at a time. Small files are easier for the human to review.
@@ -62,7 +65,8 @@ Do one kind at a time. Small files are easier for the human to review.
 - **Never dedupe by name.** Live music has many tracks with the same title, and two "Dark Star"s are
   two performances. Files count as the same only if their decoded audio is identical, or their
   AcoustID fingerprints match and durations agree within 1 second. Even then the copy is moved to a
-  last disc "Second copies", never removed (`playbooks/duplicates.md`).
+  last disc "Second copies", never removed (`playbooks/duplicates.md`). A whole show held twice is
+  merged with `tuneup merge-shows` instead (`playbooks/merge-shows.md`).
 - **Every write is backed up and reversible.** Only `tuneup` writes; it journals every run.
 - **Never apply without explicit human approval** of those rows, in this conversation.
 - **One writer at a time.** `tuneup` takes `<work_dir>/.writer.lock`. If you must run another
@@ -81,13 +85,20 @@ Do one kind at a time. Small files are easier for the human to review.
 - **Soulseek** is optional and only on the human's request. Swap only rows with verdict `ok`.
   What they download is their legal responsibility; remind them once.
 
+## Jobs that need no judgment
+
+`tuneup artist-photos`, `tuneup lyrics`, `tuneup covers`, `tuneup embed-covers`, `tuneup replaygain`
+only create files or fill empty tags, and are journaled. Still ask the human before running them on
+the whole library, and run them on one folder first if they are unsure. `tuneup schedule install`
+changes the human's system: always show its `--dry-run` output and ask.
+
 ## Resuming after an interruption
 
 - `tuneup history` lists runs; INTERRUPTED means the process died mid-run. Everything it did is in
   the journal. Either undo it (`tuneup undo RUN_ID`, dry run first) or re-run the same command:
   `apply` skips rows that already hold their `new` value and applies the rest.
 - Long jobs are resumable on their own: `lyrics` (lyrics_log.tsv), `mb lookup` (mb_cache.json),
-  `soulseek find/run/verify` (work_dir/soulseek/*.json). Just run them again.
+  `soulseek find/run/verify` (work_dir/soulseek/<batch>/*.json). Just run them again.
 - The status page shows a job with no update for 15 minutes as possibly interrupted.
 
 ## Undo

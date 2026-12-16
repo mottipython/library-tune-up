@@ -22,7 +22,10 @@ def build() -> argparse.ArgumentParser:
     p = add("doctor", "check tools, config and services; show the fix for anything missing")
     p.add_argument("--no-input", action="store_true", help="only print fixes, never ask")
     add("init", "create the work folder and its HANDOFF.md")
-    add("audit", "read-only health report -> work_dir/audit.json")
+    p = add("audit", "read-only health report -> work_dir/audit.json")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--accept", action="store_true", help="take the current state as the baseline for --check")
+    g.add_argument("--check", action="store_true", help="exit 1 if problems grew past the baseline or audio disappeared")
 
     from .proposals import KINDS
     p = add("propose", "write a proposal TSV skeleton with evidence columns")
@@ -65,7 +68,11 @@ def build() -> argparse.ArgumentParser:
     p.add_argument("folders", nargs="*")
     p = add("lyrics", "synced lyrics from LRCLIB as .lrc files")
     p.add_argument("folders", nargs="*")
-    p.add_argument("--plain", action="store_true", help="also save unsynced lyrics")
+    p.add_argument("--synced-only", action="store_true", help="only .lrc files, no plain .txt lyrics")
+    add("artist-photos", "artist.jpg per artist folder (Deezer, then Wikimedia Commons)").add_argument("--dry-run", action="store_true")
+    p = add("merge-shows", "merge a show held twice into one album (proven same audio only)")
+    p.add_argument("action", choices=["plan", "apply"])
+    p.add_argument("tsv", nargs="?")
     p = add("mb", "MusicBrainz IDs + genres")
     p.add_argument("action", choices=["lookup", "apply"])
     p.add_argument("tsv", nargs="?")
@@ -74,12 +81,19 @@ def build() -> argparse.ArgumentParser:
     p.add_argument("folders", nargs="*")
     p.add_argument("--dry-run", action="store_true")
     p = add("soulseek", "upgrade low-bitrate tracks via slskd (optional)")
-    p.add_argument("action", choices=["find", "run", "verify", "assemble", "swap"])
+    p.add_argument("action", choices=["find", "run", "verify", "assemble", "swap", "retry"])
     p.add_argument("tsv", nargs="?")
+    p.add_argument("--batch", default="", help="batch name from `soulseek retry` (default: the first batch)")
     p.add_argument("--dry-run", action="store_true")
     p = add("backup", "offsite backup with rclone")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--skip-music", action="store_true")
+    p.add_argument("--check", action="store_true", help="watchdog: exit 1 if no clean backup in 36 hours")
+    p = add("schedule", "nightly backup, backup watchdog and weekly audit (systemd --user on Linux)")
+    p.add_argument("action", choices=["install", "remove", "status"])
+    p.add_argument("--dry-run", action="store_true", help="install: only print the units")
+    p.add_argument("--yes", action="store_true", help="install without asking")
+    sub.add_parser("notify-failure").add_argument("unit")  # called by tuneup-notify-failure@.service
     add("status", "serve the status page on 127.0.0.1")
     p = add("note", "add a line to the status page's 'next' list (or --done to tick it off)")
     p.add_argument("line")
@@ -112,7 +126,12 @@ def dispatch(a) -> int:
         print(f"work folder ready: {cfg.work_dir}")
     elif a.cmd == "audit":
         from . import audit
-        audit.run(cfg)
+        if a.accept:
+            audit.accept(cfg)
+        elif a.check:
+            return audit.check(cfg)
+        else:
+            audit.run(cfg)
     elif a.cmd == "propose":
         from .proposals import propose
         propose(cfg, a.kind)
@@ -162,7 +181,16 @@ def dispatch(a) -> int:
         replaygain.run(cfg, a.folders)
     elif a.cmd == "lyrics":
         from . import lyrics
-        lyrics.run(cfg, a.folders, a.plain)
+        lyrics.run(cfg, a.folders, a.synced_only)
+    elif a.cmd == "artist-photos":
+        from . import artist_photos
+        artist_photos.run(cfg, a.dry_run)
+    elif a.cmd == "merge-shows":
+        from . import mergeshows
+        if a.action == "plan":
+            mergeshows.plan(cfg, a.tsv)
+        else:
+            mergeshows.apply(cfg, need(a.tsv, "proposal TSV"))
     elif a.cmd == "mb":
         if a.action == "lookup":
             from .mb import lookup
@@ -177,11 +205,21 @@ def dispatch(a) -> int:
         from . import soulseek as ss
         if a.action == "swap":
             ss.swap(cfg, need(a.tsv, "swap TSV"), a.dry_run)
+        elif a.action == "retry":
+            ss.retry(cfg)
         else:
-            getattr(ss, a.action)(cfg)
+            getattr(ss, a.action)(cfg, a.batch)
     elif a.cmd == "backup":
         from . import backup
-        return backup.run(cfg, a.dry_run, a.skip_music)
+        return backup.check(cfg) if a.check else backup.run(cfg, a.dry_run, a.skip_music)
+    elif a.cmd == "schedule":
+        from . import schedule
+        if a.action == "install":
+            return schedule.install(cfg, a.dry_run, a.yes)
+        return schedule.remove(cfg) if a.action == "remove" else schedule.status(cfg)
+    elif a.cmd == "notify-failure":
+        from .schedule import notify_failure
+        return notify_failure(cfg, a.unit)
     elif a.cmd == "status":
         from . import status
         status.serve(cfg)

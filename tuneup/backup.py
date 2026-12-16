@@ -2,21 +2,13 @@
 plus an encrypted (crypt) remote for anything holding secrets. Read-only on the library."""
 from __future__ import annotations
 
+import re
 import shutil
 import sqlite3
 import subprocess
 import time
-import urllib.request
 
 from . import core
-
-
-def notify(cfg, title: str, msg: str) -> None:
-    if cfg.ntfy_url:
-        try:
-            urllib.request.urlopen(urllib.request.Request(cfg.ntfy_url, data=msg.encode(), headers={"Title": title}), timeout=10)
-        except OSError:
-            pass
 
 
 def join(remote: str, name: str) -> str:
@@ -66,8 +58,24 @@ def run(cfg, dry_run=False, skip_music=False) -> int:
         f.write(f"== {time.strftime('%F %T')} done{' (dry run)' if dry_run else ''}; failed: {', '.join(fails) or 'none'}\n")
     core.status(cfg, "backup", finished=f"backup {day}: " + ("ok" if not fails else "FAILED " + ", ".join(fails)))
     if fails:
-        notify(cfg, "Library backup failed", "Failed: " + ", ".join(fails))
+        core.notify(cfg, "Library backup failed", "Failed: " + ", ".join(fails))
         print("failed:", ", ".join(fails))
         return 1
     print("backup done")
+    return 0
+
+
+CLEAN = re.compile(r"^== (\S+ \S+) done; failed: none$", re.M)
+
+
+def check(cfg, hours=36) -> int:
+    """Watchdog: 1 (with a message) if no clean backup finished in the last `hours`."""
+    log = cfg.work_dir / "backup.log"
+    runs = CLEAN.findall(log.read_text(encoding="utf-8")) if log.exists() else []
+    last = runs[-1] if runs else None
+    age = (time.time() - time.mktime(time.strptime(last, "%Y-%m-%d %H:%M:%S"))) / 3600 if last else None
+    if age is None or age > hours:
+        print(f"backup is stale: last clean run {last or 'never'}")
+        return 1
+    print(f"backup ok: last clean run {last} ({age:.0f} h ago)")
     return 0

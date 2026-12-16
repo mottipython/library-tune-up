@@ -8,6 +8,8 @@ from pathlib import Path
 
 from .core import TuneupError
 
+LYRICS_SKIP = r"\b(jam|drums|space|tuning|banter|crowd|intro|outro|set ?break|encore break|silence|interview)\b"
+
 
 @dataclass
 class Config:
@@ -28,6 +30,10 @@ class Config:
     backup_remote: str = ""
     backup_crypt_remote: str = ""
     backup_secrets: list[Path] = field(default_factory=list)
+    photo_skip: list[str] = field(default_factory=lambda: ["Various Artists"])
+    photo_aliases: dict = field(default_factory=dict)
+    lyrics_skip_titles: str = LYRICS_SKIP
+    lyrics_skip_artists: list[str] = field(default_factory=list)
     path: Path | None = None
 
     @property
@@ -60,6 +66,7 @@ def load(path=None) -> Config:
         raise TuneupError(f"{path}: music_dir is required")
     base = path.resolve().parent
     nd, ss, bk = d.get("navidrome", {}), d.get("soulseek", {}), d.get("backup", {})
+    ap, ly = d.get("artist_photos", {}), d.get("lyrics", {})
     music = _p(d["music_dir"], base)
     work = _p(d.get("work_dir", "tuneup-work"), base)
     return Config(
@@ -80,6 +87,10 @@ def load(path=None) -> Config:
         backup_remote=bk.get("remote", ""),
         backup_crypt_remote=bk.get("crypt_remote", ""),
         backup_secrets=[_p(x, base) for x in bk.get("secrets", [])],
+        photo_skip=list(ap.get("skip", ["Various Artists"])),
+        photo_aliases=dict(ap.get("aliases", {})),
+        lyrics_skip_titles=ly.get("skip_titles", LYRICS_SKIP),
+        lyrics_skip_artists=list(ly.get("skip_artists", [])),
         path=path,
     )
 

@@ -1,6 +1,13 @@
-"""Synced lyrics from LRCLIB as .lrc sidecars. Never overwrites; live shows are skipped. Resumable via lyrics_log.tsv."""
+"""Lyrics from LRCLIB as sidecars: synced -> .lrc (only when the duration agrees within 3 s), else plain -> .txt.
+
+Live-show albums get plain lyrics only (the studio timing never fits a live take), matched on the exact
+normalised artist and title. Jams, drums, tuning and the like are skipped, as are configured artists.
+Never overwrites; each new file is journaled, so undo removes it. Resumable via lyrics_log.tsv.
+"""
 from __future__ import annotations
 
+import re
+import unicodedata
 import urllib.parse
 
 from . import core
@@ -8,48 +15,67 @@ from . import core
 API = "https://lrclib.net/api/"
 
 
-def find(cfg, artist, title, album, length):
-    q = {"artist_name": artist, "track_name": title, "album_name": album, "duration": int(round(length))}
-    d = core.http(cfg, API + "get?" + urllib.parse.urlencode(q))
-    ok = lambda x: x and abs((x.get("duration") or 0) - length) <= 3
-    if ok(d):
-        return d
+def norm(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().casefold()
+    s = re.sub(r"\s*[\(\[].*?[\)\]]", "", s.replace("&", "and"))
+    return " ".join(re.sub(r"[^\w ]", " ", s).split())
+
+
+def find(cfg, artist, title, album, length, live):
+    """-> (kind, text) with kind 'synced', 'plain', 'instrumental' or 'notfound'."""
+    if not live:
+        d = core.http(cfg, API + "get?" + urllib.parse.urlencode(
+            {"artist_name": artist, "track_name": title, "album_name": album, "duration": int(round(length))}))
+        if d and abs((d.get("duration") or 0) - length) <= 3:
+            if d.get("syncedLyrics"):
+                return "synced", d["syncedLyrics"]
+            if d.get("instrumental"):
+                return "instrumental", ""
+            if d.get("plainLyrics"):
+                return "plain", d["plainLyrics"]
     hits = core.http(cfg, API + "search?" + urllib.parse.urlencode({"artist_name": artist, "track_name": title})) or []
-    first = artist.lower().split(" ")[0]
-    hits = [x for x in hits if ok(x) and first in (x.get("artistName") or "").lower()]
-    hits.sort(key=lambda x: (not x.get("syncedLyrics"), abs(x["duration"] - length)))
-    return hits[0] if hits else None
+    hits = [h for h in hits if norm(h.get("trackName")) == norm(title) and norm(h.get("artistName")) == norm(artist)]
+    if not live:
+        synced = [h for h in hits if h.get("syncedLyrics") and abs((h.get("duration") or 0) - length) <= 3]
+        if synced:
+            return "synced", min(synced, key=lambda h: abs(h["duration"] - length))["syncedLyrics"]
+    if any(h.get("instrumental") for h in hits):
+        return "instrumental", ""
+    plain = [h for h in hits if h.get("plainLyrics")]
+    return ("plain", plain[0]["plainLyrics"]) if plain else ("notfound", "")
 
 
-def run(cfg, folders=None, plain=False) -> None:
+def run(cfg, folders=None, synced_only=False) -> None:
     log_file = cfg.work_dir / "lyrics_log.tsv"
     done = {line.split("\t")[0] for line in core.read_lines(log_file)}
+    skip_title = re.compile(cfg.lyrics_skip_titles, re.I)
+    skip_artist = {norm(a) for a in cfg.lyrics_skip_artists}
     tracks, _ = core.scan(cfg, folders)
     tracks = [t for t in tracks if t.rel not in done]
-    got = 0
+    got = {"synced": 0, "plain": 0}
     with core.writer(cfg, "lyrics", "lyrics") as w, open(log_file, "a", encoding="utf-8") as log:
         for n, t in enumerate(tracks, 1):
             if n % 20 == 0:
                 core.status(cfg, "lyrics", n, len(tracks), t.rel)
-            lrc = t.path.with_suffix(".lrc")
-            if core.SHOW.search(t.tags["album"]):
-                result = "skipped-live"
-            elif lrc.exists():
+            artist, title = t.tags["artist"].split("; ")[0], t.tags["title"]
+            live = bool(core.SHOW.search(t.tags["album"]))
+            if t.path.with_suffix(".lrc").exists() or t.path.with_suffix(".txt").exists():
                 result = "exists"
-            elif not (t.tags["artist"] and t.tags["title"]):
+            elif not (artist and title):
                 result = "no-tags"
+            elif norm(artist) in skip_artist or norm(t.tags["albumartist"]) in skip_artist or skip_title.search(title):
+                result = "skipped"
             else:
-                d = find(cfg, t.tags["artist"].split("; ")[0], t.tags["title"], t.tags["album"], t.length)
-                text = (d or {}).get("syncedLyrics") or ((d or {}).get("plainLyrics") if plain else None)
-                if text:
-                    with open(lrc, "x", encoding="utf-8") as f:
-                        f.write(text)
-                    w.created(lrc)
-                    got += 1
-                    result = "synced" if d.get("syncedLyrics") else "plain"
-                else:
-                    result = "instrumental" if (d or {}).get("instrumental") else "notfound"
-            log.write(f"{t.rel}\t{result}\n")
+                result, text = find(cfg, artist, title, t.tags["album"], t.length, live)
+                if result == "plain" and synced_only:
+                    result = "plain-not-wanted"
+                if result in got:
+                    out = t.path.with_suffix(".lrc" if result == "synced" else ".txt")
+                    with open(out, "x", encoding="utf-8") as f:
+                        f.write(text.strip() + "\n")
+                    w.created(out)
+                    got[result] += 1
+            log.write(f"{t.rel}\t{result}{'-live' if live else ''}\n")
             log.flush()
-    core.status(cfg, "lyrics", finished=f"lyrics: {got} new .lrc files")
-    print(f"{got} lyrics written. Undo: tuneup undo {w.id}")
+    core.status(cfg, "lyrics", finished=f"lyrics: {got['synced']} synced, {got['plain']} plain")
+    print(f"{got['synced']} synced (.lrc), {got['plain']} plain (.txt). Undo: tuneup undo {w.id}")

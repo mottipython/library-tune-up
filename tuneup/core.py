@@ -25,7 +25,7 @@ import mutagen
 from . import __version__
 
 AUDIO = {".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav", ".wma", ".aac", ".ape", ".wv", ".aiff"}
-SIDECARS = (".lrc",)
+SIDECARS = (".lrc", ".txt")  # lyrics files that travel with their track
 MULTI = {"genre", "musicbrainz_artistid", "musicbrainz_albumartistid"}
 KEYS = ("artist", "albumartist", "album", "title", "tracknumber", "discnumber", "discsubtitle", "date", "genre",
         "compilation", "musicbrainz_albumid", "musicbrainz_trackid", "musicbrainz_releasetrackid",
@@ -206,6 +206,11 @@ def scan(cfg, folders=None):
     return tracks, bad
 
 
+def is_sidecar(p) -> bool:
+    p = Path(p)
+    return p.suffix.lower() in SIDECARS and any(p.with_suffix(e).exists() for e in AUDIO)
+
+
 def rel_to(p, root) -> str:
     try:
         return Path(p).relative_to(root).as_posix()
@@ -331,6 +336,7 @@ class Run:
         self.cfg, self.kind, self.command = cfg, kind, command
         self.touched: dict[str, None] = {}
         self.moves = self.writes = 0
+        self.net = 0  # audio files this run moved into (+) or out of (-) the library, i.e. to/from staging
 
     def backup(self, path) -> None:
         key = str(path)
@@ -363,6 +369,8 @@ class Run:
                 raise TuneupError("staging_dir must be on the same filesystem as music_dir") from e
             raise
         self.moves += 1
+        if is_audio(old):
+            self.net += self.in_library(new) - self.in_library(old)
         if str(old) in self.touched:
             self.touched[str(new)] = None
         if is_audio(old):
@@ -371,6 +379,9 @@ class Run:
                 if side.exists() and not new.with_suffix(ext).exists():
                     self.move(side, new.with_suffix(ext))
         return new
+
+    def in_library(self, p) -> bool:
+        return inside(p, self.cfg.music_dir) and not inside(p, self.cfg.staging_dir)
 
     def stage(self, path, bucket: str) -> Path:
         path = Path(path)
@@ -427,11 +438,12 @@ def writer(cfg, kind: str, command: str = ""):
             run.close()
             after = counts(cfg)
             info |= {"finished": time.strftime("%Y-%m-%d %H:%M:%S"), "completed": ok, "moves": run.moves,
-                     "tag_writes": run.writes, "audio_before": before, "audio_after": after}
+                     "tag_writes": run.writes, "audio_before": before, "audio_after": after, "audio_staged_net": run.net}
             (run.dir / "run.json").write_text(json.dumps(info, indent=1))
-            if after[0] != before[0] or sum(after) < sum(before):
-                raise TuneupError(f"audio file count changed (library {before[0]} -> {after[0]}, staging {before[1]} -> "
-                                  f"{after[1]}). Stopped. Inspect, then: tuneup undo {run.id} --yes")
+            if after[0] != before[0] + run.net or sum(after) < sum(before):
+                raise TuneupError(f"audio file count changed unexpectedly (library {before[0]} -> {after[0]}, expected "
+                                  f"{before[0] + run.net}; staging {before[1]} -> {after[1]}). Stopped. "
+                                  f"Inspect, then: tuneup undo {run.id} --yes")
 
 
 def rename_many(run: Run, plan) -> dict:
@@ -476,6 +488,18 @@ def http(cfg, url: str, *, raw=False, data=None, headers=None, method=None):
             pass
         time.sleep(3 * (attempt + 1))
     return None
+
+
+def notify(cfg, title: str, msg: str) -> bool:
+    """Phone alert through ntfy, if ntfy_url is set. Never raises."""
+    if not getattr(cfg, "ntfy_url", ""):
+        return False
+    try:
+        req = urllib.request.Request(cfg.ntfy_url, data=msg.encode(), headers={"Title": title, "Tags": "musical_note"})
+        urllib.request.urlopen(req, timeout=10).close()
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 # ---------- status file for the status page ----------

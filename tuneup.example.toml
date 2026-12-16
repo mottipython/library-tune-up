@@ -52,3 +52,15 @@ max_users = 12
 # crypt_remote = ""
 # Files or folders copied to crypt_remote (e.g. docker .env files). Never to the plain remote.
 # secrets = ["~/docker/.env"]
+
+[artist_photos]
+# Artist folders that never get an artist.jpg (e.g. several same-name acts you cannot tell apart).
+skip = ["Various Artists"]
+# Folder name -> the name to search for.
+# aliases = { "Rolling Stones" = "The Rolling Stones" }
+
+[lyrics]
+# Titles that never get lyrics (a regular expression, case-insensitive). This is the default:
+# skip_titles = '\b(jam|drums|space|tuning|banter|crowd|intro|outro|set ?break|encore break|silence|interview)\b'
+# Artists that never get lyrics (comedy, spoken word, instrumental libraries...).
+skip_artists = []

@@ -143,13 +143,13 @@ def test_move_never_overwrites(lib):
 
 
 def test_no_code_path_deletes_audio():
-    """The only unlink in the package is undo removing non-audio files a run created itself."""
+    """The only unlinks: undo removing non-audio files a run created itself, and removing tuneup's own unit files."""
     import pathlib
     import re
     src = pathlib.Path(core.__file__).parent
     hits = [(f.name, line.strip()) for f in src.glob("*.py") for line in f.read_text().splitlines()
             if re.search(r"\b(unlink|os\.remove|rmtree|shutil\.move)\(", line)]
-    assert hits == [("journal.py", "p.unlink()")]
+    assert sorted(hits) == [("journal.py", "p.unlink()"), ("schedule.py", "p.unlink()")]
 
 
 def test_status_file(lib):

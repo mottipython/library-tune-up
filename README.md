@@ -36,7 +36,7 @@ lyrics are filled in where the evidence is good.
 | Python 3.11+ | yes | the `tuneup` command |
 | Free disk space | yes | staging holds anything taken out of the library (replaced files): plan for ~10% of the library on the same disk; the work folder is small |
 | ffmpeg + ffprobe | yes | duplicate checks (decoded-audio hash), verifying downloads, tests |
-| fpcalc (Chromaprint) | optional | acoustic fingerprints: identify mystery tracks, prove duplicates |
+| fpcalc (Chromaprint) | optional | acoustic fingerprints: identify mystery tracks, prove duplicates, merge shows held twice |
 | AcoustID API key (free) | optional | look fingerprints up ([get one](https://acoustid.org/new-application)) |
 | rsgain | optional | ReplayGain loudness tags |
 | rclone | optional | offsite backups (any cloud rclone supports) |
@@ -101,6 +101,8 @@ tuneup undo --last                  # changed your mind? dry run first, then --y
    `NN - Title.ext` where titles or numbers changed, and journals everything.
 6. **Undo** any run later with `tuneup undo`.
 
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
+
 ## Safety model
 
 - **Never deletes audio.** Files leave the library only by a logged move into `staging_dir`.
@@ -113,7 +115,8 @@ tuneup undo --last                  # changed your mind? dry run first, then --y
 - **One writer at a time**: a lock file (`tuneup-work/.writer.lock`). Other scripts can share it:
   `flock tuneup-work/.writer.lock <command>`.
 - **File count check**: the number of audio files in the library is counted before and after each
-  write session; if it changed, `tuneup` stops and tells you how to undo.
+  write session. It may change only by the files that session itself moved to or from staging
+  (e.g. a merged show's second copy); anything else stops `tuneup` with the command to undo.
 - **Approval**: nothing from a proposal is applied unless its row is approved.
 - **Privacy**: lookups send only what they need (artist, album, a date, a fingerprint). Proposal
   files use paths relative to your music folder. API keys live in environment variables.
@@ -124,7 +127,8 @@ tuneup undo --last                  # changed your mind? dry run first, then --y
 |---|---|
 | `tuneup setup` / `tuneup doctor` | guided setup; check tools, config and services, with the fix for each gap |
 | `tuneup audit` | health report: split albums, artist spellings, junk titles, missing numbers/years, duplicate numbers, low bitrate, missing covers |
-| `tuneup propose KIND` | proposal TSV for `titles`, `numbers-years`, `casing`, `genres`, `mb-ids`, `live-names`, `sets`, `mystery-tracks`, `duplicates` |
+| `tuneup audit --accept` / `--check` | take today's state as normal; later checks fail when any problem count grows or audio files disappear |
+| `tuneup propose KIND` | proposal TSV for `titles`, `numbers-years`, `casing`, `genres` (prefilled from the album's, else the artist's, most common genre), `mb-ids`, `live-names`, `sets`, `mystery-tracks`, `duplicates` |
 | `tuneup approve FILE --confidence HIGH` | mark rows approved by filter (only the filter you chose) |
 | `tuneup apply FILE` | apply approved rows (`--dry-run`, `--min-confidence`) |
 | `tuneup reorg plan` / `apply PLAN` | folder layout `Artist/Album/NN - Title.ext`, compilations under `Various Artists/` |
@@ -133,11 +137,14 @@ tuneup undo --last                  # changed your mind? dry run first, then --y
 | `tuneup covers prompts` / `place` | painted covers for live shows, see below |
 | `tuneup embed-covers` | embed `cover.jpg` into MP3/FLAC files (old pictures saved for undo) |
 | `tuneup replaygain` | ReplayGain tags with rsgain |
-| `tuneup lyrics` | synced lyrics from LRCLIB as `.lrc` files (skips live shows) |
+| `tuneup lyrics` | lyrics from LRCLIB: synced `.lrc` when the length matches, else plain `.txt`; live shows get plain lyrics only; jams, tuning and listed artists are skipped |
+| `tuneup artist-photos` | `artist.jpg` per artist folder from Deezer (exact name match) or Wikimedia Commons (via the MusicBrainz ID); never replaces an existing one |
+| `tuneup merge-shows plan` / `apply FILE` | one album per show when a show is held twice (two sources, or MP3 + FLAC), proven same audio only, see below |
 | `tuneup mb lookup` / `apply FILE` | MusicBrainz IDs and genres; applies HIGH-confidence rows only |
 | `tuneup dupnums [FOLDER...]` | fix clashing track numbers; proven copies to a "Second copies" disc |
-| `tuneup soulseek find/run/verify/assemble/swap` | upgrade low-bitrate tracks, see below |
-| `tuneup backup` | offsite backup with rclone |
+| `tuneup soulseek find/run/verify/assemble/swap/retry` | upgrade low-bitrate tracks, see below |
+| `tuneup backup` / `backup --check` | offsite backup with rclone; watchdog that fails when no clean backup finished in 36 hours |
+| `tuneup schedule install/remove/status` | nightly backup, daily backup watchdog, weekly audit check, phone alert when any of them fails |
 | `tuneup status` / `tuneup note` | the status page on 127.0.0.1; add a line to its to-do list |
 | `tuneup history` / `tuneup undo` | list runs; reverse them |
 | `tuneup rescan` | ask Navidrome (in Docker) to rescan |
@@ -174,7 +181,40 @@ For MP3s below your quality floor (default 256 kbps), `tuneup` can look for bett
   then `swap` puts the new file in place with the old file's tags and moves the old file to staging.
 - A live track whose length differs by a second or more is usually another taping, not an upgrade:
   it gets the verdict `different-source` and is not swapped.
+- `retry` starts a new batch (in its own folder, earlier batches stay as they were) over everything
+  still below the floor, including albums that failed or found nothing before. Albums where an
+  earlier batch only found other tapings or fake FLACs are held back. Then `run`, `verify` and
+  `assemble` with `--batch retry-1`, and `swap` the approved rows of `proposals/soulseek-swap-retry-1.tsv`.
 - What you download is your legal responsibility.
+
+## Shows held twice
+
+Tape collections often hold the same show twice: a "(2nd source)" folder, or MP3 and FLAC of the
+same tracks side by side. `tuneup merge-shows plan` finds them (same band and date) and pairs
+tracks only when the durations agree within 1.5 s **and** the audio is proven the same (identical
+decoded audio, or Chromaprint similarity above 0.85; needs fpcalc). Pairs whose titles differ are
+flagged for you. A real second taping never pairs: its audio differs. You approve rows, then
+`tuneup merge-shows apply FILE` keeps the better copy of each track (FLAC over lossy, then bitrate)
+under the main copy's tags and file name (keeping its own ReplayGain), moves the other copy to
+staging, and removes the second folder once nothing is left in it. ReplayGain is redone for the
+merged albums. `tuneup undo` puts everything back. After merging, run `tuneup audit --accept` so the
+weekly check does not alarm about the smaller file count.
+
+## Scheduled jobs and alerts
+
+`tuneup schedule install` shows the systemd user units it would add and installs them after you say
+yes (`--dry-run` only prints them):
+
+- nightly `tuneup backup` (only if a backup remote is set), 04:30;
+- daily `tuneup backup --check`, 09:00: fails when no clean backup finished in 36 hours;
+- weekly `tuneup audit --check`, Sunday 10:00: fails when any problem count grows past the baseline
+  you accepted with `tuneup audit --accept`, or audio files disappear;
+- `tuneup-notify-failure@`: when any of them fails, an ntfy alert with the last log lines
+  (nothing is sent if `ntfy_url` is unset).
+
+Timers run only while you are logged in unless lingering is on; `tuneup schedule install` offers
+`sudo loginctl enable-linger $USER` and asks first. `tuneup schedule remove` takes them all out.
+On macOS and Windows it prints the equivalent launchd / Task Scheduler setup instead.
 
 ## Backups
 

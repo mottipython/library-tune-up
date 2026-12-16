@@ -20,7 +20,7 @@ def plan(cfg, out=None) -> Path:
         for fn in sorted(files):
             p = Path(d, fn)
             if not core.is_audio(p):
-                if p.suffix.lower() not in core.SIDECARS:
+                if not core.is_sidecar(p):  # sidecars move with their track
                     other.append(p)
                 continue
             t = core.read(p)

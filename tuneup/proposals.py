@@ -58,11 +58,41 @@ def p_casing(cfg, tracks):
                       note="same artist spelled differently")
 
 
+JUNK_GENRE = {"", "other", "unknown", "misc", "none", "genre", "untitled"}
+
+
+def junk_genre(g: str) -> bool:
+    return g.lower() in JUNK_GENRE or g.isdigit()
+
+
+def majority(tracks):
+    """-> (genre, count, total) of the most common real genre among tracks, or None."""
+    from collections import Counter
+    c = Counter(t.tags["genre"] for t in tracks if not junk_genre(t.tags["genre"]))
+    if not c:
+        return None
+    g, n = c.most_common(1)[0]
+    return g, n, len(tracks)
+
+
 def p_genres(cfg, tracks):
+    """Empty or junk genres; prefilled from the album's majority, else the artist's (agent checks the rest)."""
+    by_artist = defaultdict(list)
     for t in tracks:
-        g = t.tags["genre"]
-        if not g or g.lower() in ("other", "unknown", "misc", "none", "genre") or g.isdigit():
-            yield row(t, "genre", evidence=facts(t), note="missing or junk genre (see playbooks/genres.md)")
+        by_artist[t.tags["albumartist"] or t.tags["artist"]].append(t)
+    for (aa, _), ts in albums_of(tracks).items():
+        album_vote, artist_vote = majority(ts), majority(by_artist[aa])
+        for t in ts:
+            if not junk_genre(t.tags["genre"]):
+                continue
+            if album_vote:
+                g, n, m = album_vote
+                yield row(t, "genre", g, "MEDIUM", f"album majority: {g} ({n} of {m} tracks)", "")
+            elif artist_vote:
+                g, n, m = artist_vote
+                yield row(t, "genre", g, "LOW", f"artist majority: {g} ({n} of {m} tracks by {aa})", "check: other albums")
+            else:
+                yield row(t, "genre", evidence=facts(t), note="no genre in album or artist: see playbooks/genres.md")
 
 
 def p_mb_ids(cfg, tracks):
@@ -155,7 +185,7 @@ def approve(cfg, tsv, confidence=None, field=None) -> int:
     """Mark rows approved. Only run this with the filter the human asked for."""
     rows, n = core.read_tsv(tsv), 0
     for r in rows:
-        if r.get("new") and (not confidence or r.get("confidence", "").upper() == confidence.upper()) \
+        if (r.get("new") or "new" not in r) and (not confidence or r.get("confidence", "").upper() == confidence.upper()) \
                 and (not field or r.get("field") == field):
             r["approve"] = "y"
             n += 1

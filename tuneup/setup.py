@@ -22,7 +22,7 @@ TOOLS = {
                "https://ffmpeg.org/download.html"),
     "ffprobe": (True, "reading durations of downloads", {"dnf": "ffmpeg", "apt": "ffmpeg", "pacman": "ffmpeg",
                 "brew": "ffmpeg", "winget": "Gyan.FFmpeg"}, "https://ffmpeg.org/download.html"),
-    "fpcalc": (False, "acoustic fingerprints: identify mystery tracks, prove duplicates",
+    "fpcalc": (False, "acoustic fingerprints: identify mystery tracks, prove duplicates, merge shows held twice",
                {"dnf": "chromaprint-tools", "apt": "libchromaprint-tools", "pacman": "chromaprint", "brew": "chromaprint"},
                "https://acoustid.org/chromaprint"),
     "rsgain": (False, "ReplayGain loudness tags", {"dnf": "rsgain", "apt": "rsgain", "brew": "rsgain"},
@@ -192,6 +192,10 @@ def doctor(cfg_path=None, interactive=None, inp=input, run=subprocess.run, which
         (ok if r in remotes.split() else warn)(f"rclone remote {r}" + ("" if r in remotes.split() else ": run `rclone config`"))
     else:
         warn("backups off (optional): set [backup] remote after `rclone config`")
+    if platform.system() == "Linux" and which("systemctl"):
+        out = run(["systemctl", "--user", "list-timers", "--all", "tuneup-*"], capture_output=True, text=True).stdout or ""
+        (ok if "tuneup-" in out else warn)("scheduled backup/audit" + ("" if "tuneup-" in out else
+                                                                       " not set up (optional): tuneup schedule install"))
     print("\n" + ("All required pieces are in place." if not bad else f"{bad} required piece(s) missing; see the fixes above."))
     return bad
 
@@ -255,6 +259,9 @@ def setup(cfg_path=None, inp=input, run=subprocess.run, which=shutil.which) -> N
     path.write_text(config_mod.dump(v), encoding="utf-8")
     print(f"\nWrote {path}. Now checking everything:\n")
     doctor(path, inp=inp, run=run, which=which)
+    if yes("\nSchedule the nightly backup and the weekly audit check now (shows the units first)?", inp):
+        from .schedule import install
+        install(config_mod.load(path), inp=inp, run=run)
 
 
 SOULSEEK_NOTES = """

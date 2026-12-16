@@ -11,12 +11,11 @@ from pathlib import Path
 
 from . import core
 from .audit import albums_of
-from .proposals import proposal_path
+from .proposals import JUNK_GENRE, proposal_path
 
 API = "https://musicbrainz.org/ws/2/"
 IDS = ["musicbrainz_trackid", "musicbrainz_releasetrackid", "musicbrainz_albumid", "musicbrainz_releasegroupid",
        "musicbrainz_artistid", "musicbrainz_albumartistid"]
-JUNK_GENRE = {"", "other", "unknown", "misc", "none", "genre", "untitled"}
 
 
 def norm(s: str) -> str:

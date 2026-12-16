@@ -86,6 +86,8 @@ def run(cfg, quiet=False) -> dict:
     with open(cfg.work_dir / "audit_history.tsv", "a", encoding="utf-8") as h:
         h.write(f"{report['time']}\ttracks\t{len(tracks)}\n")
         h.writelines(f"{report['time']}\t{k}\t{len(v)}\n" for k, v in F.items())
+    core.status(cfg, "audit", finished=f"audit {report['time'][:10]}: {len(tracks)} tracks, "
+                f"{sum(len(v) for v in F.values())} findings")
     if not quiet:
         print(f"{len(tracks)} tracks, {report['albums']} albums  (full report: {cfg.work_dir / 'audit.json'})\n")
         for k, v in sorted(F.items(), key=lambda kv: -len(kv[1])):
@@ -93,3 +95,36 @@ def run(cfg, quiet=False) -> dict:
             for x in v[:5]:
                 print("   ", x[:150])
     return report
+
+
+def baseline_path(cfg):
+    return cfg.work_dir / "audit_baseline.json"
+
+
+def counts(cfg, report) -> dict:
+    return {"audio": core.count_audio(cfg.music_dir, [cfg.staging_dir]),
+            "findings": {k: len(v) for k, v in report["findings"].items()}}
+
+
+def accept(cfg) -> dict:
+    """Take the current state as normal: later checks alert only when things get worse than this."""
+    base = counts(cfg, run(cfg, quiet=True))
+    baseline_path(cfg).write_text(json.dumps(base, indent=1), encoding="utf-8")
+    print(f"baseline accepted: {base['audio']} audio files, " + ", ".join(f"{k}: {v}" for k, v in base["findings"].items()))
+    return base
+
+
+def check(cfg) -> int:
+    """1 (and the reasons) if any problem count grew past the baseline or audio files disappeared."""
+    if not baseline_path(cfg).exists():
+        accept(cfg)
+        return 0
+    base = json.loads(baseline_path(cfg).read_text(encoding="utf-8"))
+    now = counts(cfg, run(cfg, quiet=True))
+    worse = [f"{k}: {base['findings'].get(k, 0)} -> {v}" for k, v in now["findings"].items() if v > base["findings"].get(k, 0)]
+    if now["audio"] < base["audio"]:
+        worse.append(f"audio files: {base['audio']} -> {now['audio']}")
+    with open(cfg.work_dir / "audit_check.log", "a", encoding="utf-8") as f:
+        f.write(f"{time.strftime('%F %T')}\t{'; '.join(worse) or 'clean'}\t{now['audio']}\n")
+    print("; ".join(worse) if worse else f"clean ({now['audio']} audio files)")
+    return 1 if worse else 0

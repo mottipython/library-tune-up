@@ -28,19 +28,20 @@ NO_COPY = {"replaygain_track_gain", "replaygain_track_peak", "replaygain_album_g
            "encodedby", "length"}
 
 
-def sdir(cfg) -> Path:
-    d = cfg.work_dir / "soulseek"
+def sdir(cfg, batch="") -> Path:
+    """State of one download batch. The first batch lives in work_dir/soulseek, retries in subfolders."""
+    d = cfg.work_dir / "soulseek" / batch
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
-def load(cfg, name, default):
-    f = sdir(cfg) / name
+def load(cfg, name, default, batch=""):
+    f = sdir(cfg, batch) / name
     return json.loads(f.read_text()) if f.exists() else default
 
 
-def save(cfg, name, data) -> None:
-    f = sdir(cfg) / name
+def save(cfg, name, data, batch="") -> None:
+    f = sdir(cfg, batch) / name
     f.with_suffix(".tmp").write_text(json.dumps(data, indent=1, ensure_ascii=False))
     os.replace(f.with_suffix(".tmp"), f)
 
@@ -128,10 +129,10 @@ def score(cfg, want, resp, live):
     return out
 
 
-def find(cfg) -> None:
+def find(cfg, batch="") -> None:
     want = targets(cfg)
-    cands = load(cfg, "cands.json", {})
-    todo = [k for k in sorted(want, key=lambda k: -len(want[k])) if k not in cands]
+    cands, hold = load(cfg, "cands.json", {}, batch), set(load(cfg, "hold.json", [], batch))
+    todo = [k for k in sorted(want, key=lambda k: -len(want[k])) if k not in cands and k not in hold]
     for n, k in enumerate(todo, 1):
         core.status(cfg, "soulseek find", n, len(todo), k)
         artist, album = want[k][0][3], want[k][0][4]
@@ -148,7 +149,7 @@ def find(cfg) -> None:
         cands[k] = {"tried": tried, "n": len(want[k]), "live": live,
                     "top": [[c[0], c[1], c[2], c[3], c[4], c[5], c[6],
                              {rel: [v[0]["filename"], v[0]["size"], v[1]] for rel, v in c[7].items()}] for c in found[:6]]}
-        save(cfg, "cands.json", cands)
+        save(cfg, "cands.json", cands, batch)
         print(k, len(want[k]), [(c[0], c[3]) for c in found[:3]], flush=True)
     core.status(cfg, "soulseek find", finished=f"soulseek find: {len(cands)} albums searched")
 
@@ -167,9 +168,9 @@ def enqueue(cfg, sched, k, idx, cands):
     return True
 
 
-def run(cfg, poll=30, stall=600) -> None:
-    cands, sched = load(cfg, "cands.json", {}), load(cfg, "sched.json", {})
-    hold = set(load(cfg, "hold.json", []))
+def run(cfg, batch="", poll=30, stall=600) -> None:
+    cands, sched = load(cfg, "cands.json", {}, batch), load(cfg, "sched.json", {}, batch)
+    hold = set(load(cfg, "hold.json", [], batch))
     while True:
         status = {}
         for k, e in sched.items():
@@ -203,7 +204,7 @@ def run(cfg, poll=30, stall=600) -> None:
             if k not in sched and k not in hold and cands[k]["top"] and cands[k]["top"][0][3] not in active:
                 enqueue(cfg, sched, k, 0, cands)
                 active.add(sched[k]["user"])
-        save(cfg, "sched.json", sched)
+        save(cfg, "sched.json", sched, batch)
         finished = sum(e["status"] in ("done", "failed") for e in sched.values())
         pending = [k for k in cands if cands[k]["top"] and k not in sched and k not in hold]
         core.status(cfg, "soulseek downloads", finished, len(sched) + len(pending), f"{len(active)} peers busy")
@@ -270,11 +271,11 @@ def verdict(cfg, lib_path: Path, new: Path, live: bool) -> dict:
     return row | {"duration_diff": f"{dd:.2f}", "verdict": v, "note": note}
 
 
-def verify(cfg) -> None:
+def verify(cfg, batch="") -> None:
     if not cfg.slskd_downloads:
         raise core.TuneupError("set [soulseek] downloads_dir in tuneup.toml")
-    cands, sched = load(cfg, "cands.json", {}), load(cfg, "sched.json", {})
-    done = load(cfg, "verified.json", {})
+    cands, sched = load(cfg, "cands.json", {}, batch), load(cfg, "sched.json", {}, batch)
+    done = load(cfg, "verified.json", {}, batch)
     mp = core.load_manifest(cfg.work_dir)
     for k, e in sched.items():
         if e["status"] != "done" or k in done:
@@ -284,24 +285,50 @@ def verify(cfg) -> None:
             local = cfg.slskd_downloads / e["folder"].replace("\\", "/").split("/")[-1] / fname.replace("\\", "/").split("/")[-1]
             rows.append(verdict(cfg, core.resolve(cfg.music_dir / rel, mp), local, cands[k]["live"]))  # paths may have moved
         done[k] = rows
-        save(cfg, "verified.json", done)
+        save(cfg, "verified.json", done, batch)
         print(k, sum(r["verdict"] == "ok" for r in rows), "/", len(rows), "ok", flush=True)
 
 
-def assemble(cfg) -> Path:
+def assemble(cfg, batch="") -> Path:
     rank = {"ok": 0, "different-source": 1, "suspect-transcode": 2, "mismatch": 3, "missing": 4}
     best = {}
-    for rows in load(cfg, "verified.json", {}).values():
+    for rows in load(cfg, "verified.json", {}, batch).values():
         for r in rows:
             if r["library_path"] not in best or rank[r["verdict"]] < rank[best[r["library_path"]]["verdict"]]:
                 best[r["library_path"]] = r
-    out = core.write_tsv(cfg.work_dir / "proposals" / "soulseek-swap.tsv", sorted(best.values(), key=lambda r: r["library_path"]),
+    name = f"soulseek-swap{'-' + batch if batch else ''}.tsv"
+    out = core.write_tsv(cfg.work_dir / "proposals" / name, sorted(best.values(), key=lambda r: r["library_path"]),
                          SWAP_FIELDS)
     counts = defaultdict(int)
     for r in best.values():
         counts[r["verdict"]] += 1
     print(f"{dict(counts)} -> {out}\nApprove the `ok` rows you want (playbooks/soulseek.md), then: tuneup soulseek swap {out}")
     return out
+
+
+def batches(cfg) -> list[str]:
+    root = cfg.work_dir / "soulseek"
+    return [""] + sorted(d.name for d in root.iterdir() if d.is_dir()) if root.is_dir() else [""]
+
+
+def retry(cfg) -> str:
+    """New batch over everything still below the floor (incl. albums that failed or found nothing), holding back
+    albums where an earlier batch only found other tapings or fake FLACs. Earlier batches stay as they are."""
+    hold = set()
+    for b in batches(cfg):
+        for k, rows in load(cfg, "verified.json", {}, b).items():
+            if any(r["verdict"] in ("different-source", "suspect-transcode") for r in rows):
+                hold.add(k)
+    n = 1
+    while sdir(cfg, f"retry-{n}").joinpath("cands.json").exists() or sdir(cfg, f"retry-{n}").joinpath("hold.json").exists():
+        n += 1
+    batch = f"retry-{n}"
+    save(cfg, "hold.json", sorted(hold), batch)
+    print(f"batch {batch}: holding {len(hold)} albums with earlier different-source / suspect-transcode verdicts")
+    find(cfg, batch)
+    print(f"next: tuneup soulseek run --batch {batch}, then verify and assemble with --batch {batch}, "
+          f"then swap the approved rows of proposals/soulseek-swap-{batch}.tsv")
+    return batch
 
 
 def swap(cfg, tsv, dry_run=False) -> None:

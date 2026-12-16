@@ -12,11 +12,12 @@ SAMPLE = {
     "tracks": 4210,
     "jobs": {"soulseek downloads": {"done": 23, "total": 90, "detail": "9 peers busy"},
              "lyrics": {"done": 1500, "total": 2600, "detail": "Some Band/Some Album/04 - A Song.flac"},
+             "artist photos": {"done": 140, "total": 212, "detail": "Some Band"},
              "embed covers": {"done": 300, "total": 300, "detail": "finished"}},
     "next": ["Genres for the tracks without one", "Soulseek retry pass for albums not found",
              "Covers for 12 live shows (prompts written, waiting for images)"],
     "done": ["reorg: 2,750 files moved", "live plan: 60 shows proposed", "apply live-names.tsv: 980 files",
-             "dupnums: 9 albums renumbered", "replaygain: 310 albums", "backup 2026-01-01: ok"],
+             "dupnums: 9 albums renumbered", "merge-shows: 31 tracks merged", "replaygain: 310 albums", "backup 2026-01-01: ok"],
 }
 
 

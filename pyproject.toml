@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "library-tune-up"
-version = "0.1.0"
+version = "0.2.0"
 description = "Careful, reversible music library cleanup, with your LLM coding agent as the judgment bridge."
 readme = "README.md"
 license = "MIT"
