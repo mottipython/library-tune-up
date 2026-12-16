@@ -1,0 +1,80 @@
+# slskd settings tuned for a library-upgrade workload. Credentials come from .env, not from here.
+# Full reference: https://github.com/slskd/slskd/blob/master/docs/config.md
+directories:
+  downloads: /downloads
+  incomplete: /downloads/.incomplete
+
+web:
+  port: 5030
+  authentication:
+    # The API is published on 127.0.0.1 only (see compose.yml), so it may run without a login.
+    # If you ever expose port 5030 beyond this machine: set this to false, set a username/password,
+    # and add an API key below; then export SLSKD_API_KEY=<that key> for tuneup.
+    disabled: true
+    # api_keys:
+    #   tuneup:
+    #     key: <a long random string, at least 16 characters>
+    #     cidr: 127.0.0.1/32,::1/128
+
+shares:
+  directories:
+    - /music                    # share your library back (read-only mount)
+  filters:
+    - \.ini$
+    - Thumbs.db$
+    - \.DS_Store$
+    - \.lrc$
+  cache:
+    storage_mode: memory
+    workers: 4                  # share scans leave the rest of your cores alone
+    retention: 1440             # rescan the share daily
+
+transfers:
+  upload:
+    slots: 10
+    speed_limit: 2500           # KiB/s: generous enough to be a good peer, leaves room for streaming
+  download:
+    slots: 50
+    retry:
+      partial: resume
+      attempts: 6
+      delay: 5000
+      max_delay: 120000
+  groups:
+    leechers:                   # users who share nothing get one slow slot
+      thresholds:
+        files: 1
+        directories: 1
+      upload:
+        priority: 999
+        strategy: roundrobin
+        slots: 1
+        speed_limit: 100
+
+filters:
+  search:
+    request:
+      - ^.{1,2}$                # ignore one- and two-character searches
+
+retention:
+  search: 1440                  # tuneup makes many searches: keep them a day
+  transfers:
+    download:
+      succeeded: 10080
+      errored: 1440
+      cancelled: 60
+      failed: 1440
+  logs: 30
+
+soulseek:
+  listen_port: 50300
+  distributed_network:
+    child_limit: 10
+  connection:
+    timeout:
+      connect: 20000
+      inactivity: 60000         # the 15 s default drops slow but working peers
+      transfer: 60000
+    buffer:
+      transfer: 1048576
+      write_queue: 500

@@ -1,0 +1,10 @@
+---
+description: Music library tune-up: how to act as the judgment bridge
+alwaysApply: true
+---
+
+Read and follow `AGENTS.md` at the repository root before working on the user's music library.
+It defines the loop (audit, propose, fill judgment columns with evidence, human approves, apply,
+audit again), the hard rules (never delete audio, never dedupe by name, never apply without
+approval, one writer at a time, privacy, rate limits) and undo. Per-task rules are in `playbooks/`.
+Everything goes through the `tuneup` command; never edit audio files or tags directly.

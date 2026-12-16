@@ -1,0 +1,20 @@
+# Navidrome music server. Start: docker compose up -d   (then open http://127.0.0.1:4533)
+# Set MUSIC_DIR to your music folder, e.g.  MUSIC_DIR=~/Music docker compose up -d
+# The music is mounted read-only: Navidrome never writes to it; tuneup does, carefully.
+# Navidrome's database ends up in ./data/navidrome.db: point [navidrome] db in tuneup.toml at it
+# (tuneup only reads it, for the status page).
+services:
+  navidrome:
+    image: deluan/navidrome:latest
+    container_name: navidrome
+    restart: unless-stopped
+    user: "1000:1000"          # your user id/group id (run `id`), so files stay yours
+    ports:
+      - "127.0.0.1:4533:4533"  # local only; put a reverse proxy in front if you want remote access
+    environment:
+      ND_SCANSCHEDULE: "@every 24h"
+      ND_LOGLEVEL: info
+      ND_COVERARTPRIORITY: "cover.*, folder.*, front.*, embedded, external"
+    volumes:
+      - ./data:/data
+      - ${MUSIC_DIR:?set MUSIC_DIR to your music folder}:/music:ro

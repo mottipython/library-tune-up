@@ -1,0 +1,24 @@
+# slskd (Soulseek client with a web UI and API), only needed for `tuneup soulseek`.
+# 1. You need your own Soulseek account: put its username/password in a .env file next to this one
+#    (never commit it):      SLSKD_SLSK_USERNAME=...    SLSKD_SLSK_PASSWORD=...
+# 2. Set MUSIC_DIR (shared back read-only, which is good etiquette) and DOWNLOADS_DIR.
+# 3. Forward the listen port (50300/tcp) on your router to this machine, or many peers cannot reach you.
+# 4. docker compose up -d, then open http://127.0.0.1:5030
+# What you download is your own legal responsibility.
+services:
+  slskd:
+    image: slskd/slskd:latest
+    container_name: slskd
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "127.0.0.1:5030:5030"   # web UI + API on this machine only
+      - "50300:50300"           # Soulseek listen port: must be reachable from the internet
+    env_file: .env
+    environment:
+      SLSKD_REMOTE_CONFIGURATION: "false"
+    volumes:
+      - ./app:/app
+      - ./slskd.yml:/app/slskd.yml:ro
+      - ${DOWNLOADS_DIR:?set DOWNLOADS_DIR}:/downloads
+      - ${MUSIC_DIR:?set MUSIC_DIR}:/music:ro
