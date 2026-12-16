@@ -1,0 +1,73 @@
+"""Offsite backup with rclone: plain mirrors that keep every changed or deleted file under <name>-old/<date>/,
+plus an encrypted (crypt) remote for anything holding secrets. Read-only on the library."""
+from __future__ import annotations
+
+import shutil
+import sqlite3
+import subprocess
+import time
+import urllib.request
+
+from . import core
+
+
+def notify(cfg, title: str, msg: str) -> None:
+    if cfg.ntfy_url:
+        try:
+            urllib.request.urlopen(urllib.request.Request(cfg.ntfy_url, data=msg.encode(), headers={"Title": title}), timeout=10)
+        except OSError:
+            pass
+
+
+def join(remote: str, name: str) -> str:
+    remote = remote.rstrip("/")
+    return remote + name if remote.endswith(":") else f"{remote}/{name}"
+
+
+def run(cfg, dry_run=False, skip_music=False) -> int:
+    if not shutil.which("rclone"):
+        raise core.TuneupError("rclone not found: see `tuneup doctor`")
+    if not cfg.backup_remote:
+        raise core.TuneupError("set [backup] remote in tuneup.toml (run `rclone config` first; see `tuneup setup`)")
+    day, log = time.strftime("%Y-%m-%d"), cfg.work_dir / "backup.log"
+    opts = ["--transfers", "4", "--checkers", "8", "--fast-list", "--log-file", str(log), "--log-level", "NOTICE"]
+    opts += ["--dry-run"] if dry_run else []
+    remote = cfg.backup_remote
+    fails = []
+
+    def rclone(*args, name):
+        print(f"rclone {' '.join(args[:3])}")
+        if subprocess.run(["rclone", *args, *opts]).returncode:
+            fails.append(name)
+
+    def mirror(src, name, *extra):
+        dest = join(remote, name)
+        rclone("sync", str(src), dest, "--backup-dir", f"{dest}-old/{day}", *extra, name=name)
+
+    if cfg.navidrome_db and cfg.navidrome_db.exists():
+        snap = cfg.work_dir / "navidrome-db"
+        snap.mkdir(parents=True, exist_ok=True)
+        src = sqlite3.connect(f"file:{cfg.navidrome_db}?mode=ro", uri=True)
+        with sqlite3.connect(snap / "navidrome.db") as dst:
+            src.backup(dst)
+        src.close()
+    core.status(cfg, "backup", 0, 3, "work folder")
+    mirror(cfg.work_dir, "tuneup-work", "--exclude", "soulseek/**")
+    if not skip_music:
+        core.status(cfg, "backup", 1, 3, "music (the long one)")
+        mirror(cfg.music_dir, cfg.music_dir.name)
+    core.status(cfg, "backup", 2, 3, "secrets, encrypted")
+    for p in cfg.backup_secrets:
+        if not cfg.backup_crypt_remote:
+            fails.append(f"{p.name} (no crypt_remote set)")
+            continue
+        rclone("copy", str(p), join(cfg.backup_crypt_remote, p.name), name=p.name)
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(f"== {time.strftime('%F %T')} done{' (dry run)' if dry_run else ''}; failed: {', '.join(fails) or 'none'}\n")
+    core.status(cfg, "backup", finished=f"backup {day}: " + ("ok" if not fails else "FAILED " + ", ".join(fails)))
+    if fails:
+        notify(cfg, "Library backup failed", "Failed: " + ", ".join(fails))
+        print("failed:", ", ".join(fails))
+        return 1
+    print("backup done")
+    return 0

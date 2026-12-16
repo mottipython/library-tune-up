@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+# your own config and work files hold paths and library contents: never commit them
+tuneup.toml
+tuneup-work/
+tuneup-staging/
+*.tsv
+!tests/data/*.tsv

@@ -1,0 +1,54 @@
+# Copy to tuneup.toml (which git ignores) or run `tuneup setup` to write it for you.
+# Relative paths are relative to this file. ~ is expanded.
+
+# Required: the folder your music server reads.
+music_dir = "~/Music"
+
+# Proposals, the journal (tag backups + move logs), audit reports, status.json. Small.
+work_dir = "tuneup-work"
+
+# Anything taken out of the library is moved here, never deleted.
+# Must be on the same disk as music_dir. Default: a "tuneup-staging" folder next to music_dir.
+# staging_dir = "~/tuneup-staging"
+
+# MusicBrainz requires a contact in the User-Agent of every program that calls it.
+# Your own email or URL. It is sent only to MusicBrainz.
+musicbrainz_contact = ""
+
+# MP3s below this bitrate count as low quality (audit, Soulseek upgrades). LAME V0 averages ~245;
+# set 220 if you consider V0 good enough.
+quality_floor_kbps = 256
+
+# The AcoustID key is read from this environment variable, never from this file.
+# Get a free key at https://acoustid.org/new-application
+acoustid_key_env = "ACOUSTID_KEY"
+
+# Optional phone alert when a backup fails, e.g. "https://ntfy.sh/<long random topic you pick>".
+ntfy_url = ""
+
+# Status page port (always bound to 127.0.0.1).
+status_port = 8778
+
+[navidrome]
+# Container name for `tuneup rescan`; empty to skip.
+container = ""
+# navidrome.db in Navidrome's data folder: read-only, used for the track count on the status page.
+# db = "~/navidrome/data/navidrome.db"
+
+[soulseek]
+# Optional. slskd's address; keep it on 127.0.0.1.
+# url = "http://127.0.0.1:5030"
+# Where slskd saves downloads, as seen from this machine.
+# downloads_dir = "~/slskd/downloads"
+# The API key (if slskd has one) is read from this environment variable.
+api_key_env = "SLSKD_API_KEY"
+# Download from at most this many peers at once.
+max_users = 12
+
+[backup]
+# Optional. An rclone remote + path (run `rclone config` first), e.g. "gdrive:Backups".
+# remote = ""
+# An rclone crypt remote for files that hold secrets, e.g. "gcrypt:".
+# crypt_remote = ""
+# Files or folders copied to crypt_remote (e.g. docker .env files). Never to the plain remote.
+# secrets = ["~/docker/.env"]
