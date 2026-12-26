@@ -132,3 +132,17 @@ def test_failed_lyrics_lookup_is_retried(lib, monkeypatch):
     with pytest.raises(core.TuneupError):
         lyrics.run(lib)
     assert not any("notfound" in x for x in core.read_lines(lib.work_dir / "lyrics_log.tsv"))
+
+
+def test_failed_search_is_not_saved_as_no_results(lib, monkeypatch):
+    from tuneup import soulseek
+    lib.slskd_url = "http://127.0.0.1:1"
+    monkeypatch.setattr(core, "http", lambda *a, **k: None)
+    monkeypatch.setattr(soulseek.time, "sleep", lambda s: None)
+    monkeypatch.setattr(soulseek.time, "time", iter(range(0, 10**6, 100)).__next__)
+    monkeypatch.setattr(soulseek, "targets", lambda cfg: {"a": [("a/1.mp3", "T", 100, "A", "B")]})
+    monkeypatch.setattr(core, "status", lambda *a, **k: None)
+    with pytest.raises(core.TuneupError):
+        soulseek.find(lib)
+    assert soulseek.load(lib, "cands.json", {}) == {}
+    assert all(q.strip() for q in soulseek.queries("A", "")[0])

@@ -71,7 +71,8 @@ def queries(artist, album):
         d = m[1]
         return [f"{artist} {d}", f"{artist} {d.replace('-', ' ')}", f"{artist} {d.replace('-', '.')}"], True
     c = re.sub(r"\(.*?\)|\[.*?\]", "", album).strip()
-    return list(dict.fromkeys([f"{artist} {c}", c, f"{artist} {' '.join(c.split()[:2])}"])), False
+    qs = [f"{artist} {c}", c, f"{artist} {' '.join(c.split()[:2])}"]
+    return list(dict.fromkeys(q.strip() for q in qs if q.strip())), False
 
 
 def search(cfg, q, wait=40):
@@ -83,9 +84,11 @@ def search(cfg, q, wait=40):
         time.sleep(3)
         if (api(cfg, "GET", f"/searches/{sid}") or {}).get("isComplete"):
             break
-    rs = api(cfg, "GET", f"/searches/{sid}/responses") or []
+    rs = api(cfg, "GET", f"/searches/{sid}/responses")
     api(cfg, "DELETE", f"/searches/{sid}")
-    return rs if isinstance(rs, list) else []
+    if not isinstance(rs, list):
+        raise core.TuneupError(f"slskd search failed for {q!r}: check that slskd is running, then run this again")
+    return rs
 
 
 def norm(s):
