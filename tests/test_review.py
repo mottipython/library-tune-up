@@ -506,3 +506,10 @@ def test_backup_copies_db_with_hash_in_path(lib, tmp_path, monkeypatch):
     copy = sqlite3.connect(lib.work_dir / "navidrome-db/navidrome.db")
     assert copy.execute("select count(*) from media_file").fetchone() == (0,)
     copy.close()
+
+
+def test_track_number_is_not_taken_from_titles_or_dates():
+    from tuneup.proposals import DISC_PREFIX
+    names = {"2-05 - Song": 5, "2-05 Song": 5, "01-05 - Song": 5, "12 - Song": 12, "01-99 Problems": 1, "02-1999": 2,
+             "01-02 Medley": 1, "1997-11-22 Jam": 1997, "05-25-77 Jam": 5}
+    assert {n: core.num(DISC_PREFIX.sub("", n)) for n in names} == names

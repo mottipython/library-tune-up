@@ -10,6 +10,8 @@ from . import core
 from .audit import JUNK_TITLE, UNKNOWN, albums_of, norm_name
 
 APPROVED = {"y", "yes", "x", "1", "true", "ok", "approved"}
+# "2-05 - Song" and "2-05 Song", but not "01-99 Problems", "02-1999" or a date
+DISC_PREFIX = re.compile(r"^(?:\d{1,2}-(?=\d{2,3} - )|[1-9]-(?=\d\d[ ._]))")
 RANK = {"": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3}
 
 
@@ -35,7 +37,7 @@ def p_numbers_years(cfg, tracks):
     for (aa, al), ts in albums_of(tracks).items():
         for t in ts:
             if not core.num(t.tags["tracknumber"]):
-                n = core.num(re.sub(r"^\d+-(?=\d)", "", t.path.name))
+                n = core.num(DISC_PREFIX.sub("", t.path.name))
                 yield row(t, "tracknumber", str(n) if n else "", "LOW" if n else "", facts(t), "number from file name" if n else "")
         if not any(t.tags["date"] for t in ts):
             for t in ts:
