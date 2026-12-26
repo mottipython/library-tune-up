@@ -69,6 +69,7 @@ def undo_one(cfg, r: dict, force: bool) -> None:
         raise core.TuneupError(f"{r['id']}: files changed after that run, so undoing it could lose later edits:\n  "
                                + "\n  ".join(problems[:30]) + "\nUndo the later runs first, or pass --force.")
     from .embed import restore_art
+    from .replaygain import restore_gain
     with core.writer(cfg, "undo", f"undo {r['id']}") as run:
         for p in reversed(core.read_lines(d / "created.tsv")):
             p = Path(p)
@@ -100,6 +101,7 @@ def undo_one(cfg, r: dict, force: bool) -> None:
             run.backup(p)
             core.restore(t, rec["tags"])
             run.writes += 1
+        restore_gain(run, d)
         core.prune([Path(x.split("\t")[1]).parent for x in core.read_lines(d / "moves.tsv")], cfg.music_dir)
     info = json.loads((d / "run.json").read_text()) if (d / "run.json").exists() else {"id": r["id"]}
     info["undone_by"] = run.id
