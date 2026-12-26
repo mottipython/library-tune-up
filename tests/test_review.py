@@ -221,3 +221,13 @@ def test_covers_place_dry_run_writes_nothing(lib, tmp_path):
     tsv, art = slugs(tmp_path, "the band/greatest")
     cli.main(["--config", str(toml), "covers", "place", str(tsv), str(art), "--dry-run"])
     assert not (lib.music_dir / "the band/greatest/cover.jpg").exists()
+
+
+def test_soulseek_dry_run_never_downloads(lib, monkeypatch, tmp_path):
+    from tuneup import cli, config, soulseek
+    toml = tmp_path / "tuneup.toml"
+    toml.write_text(config.dump({"music_dir": lib.music_dir, "work_dir": lib.work_dir, "staging_dir": lib.staging_dir}))
+    ran = []
+    monkeypatch.setattr(soulseek, "run", lambda *a: ran.append(a))
+    cli.main(["--config", str(toml), "soulseek", "run", "--dry-run"])
+    assert not ran

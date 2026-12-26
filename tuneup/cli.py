@@ -208,6 +208,8 @@ def dispatch(a) -> int:
         dupnums.run(cfg, absolute(a.folders), a.dry_run)
     elif a.cmd == "soulseek":
         from . import soulseek as ss
+        if a.dry_run and a.action != "swap":
+            raise core.TuneupError("--dry-run only works with `soulseek swap`")
         if a.action == "swap":
             ss.swap(cfg, need(a.tsv, "swap TSV"), a.dry_run)
         elif a.action == "retry":
