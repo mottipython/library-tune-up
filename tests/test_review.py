@@ -345,3 +345,16 @@ def test_damaged_download_is_not_ok_and_good_ones_are(tmp_path):
     (tmp_path / "short.mp3").write_bytes(mp3[: len(mp3) * 92 // 100])
     for bad in ("hole.flac", "short.mp3"):
         assert soulseek.verdict(cfg, old, tmp_path / bad, False)["verdict"] == "mismatch", bad
+
+
+@pytest.mark.skipif(not shutil.which("rsgain"), reason="rsgain not installed")
+def test_replaygain_goes_on_after_a_misnamed_file(lib, tones):
+    from tuneup import replaygain
+    wrong, right = lib.music_dir / "rg/1", lib.music_dir / "rg/2"
+    wrong.mkdir(parents=True)
+    right.mkdir()
+    shutil.copy(tones["a"], wrong / "1.m4a")  # an MP3
+    shutil.copy(tones["a"], right / "1.mp3")
+    with pytest.raises(core.TuneupError):
+        replaygain.run(lib, [wrong, right])
+    assert any("replaygain" in k.lower() for k in mutagen.File(right / "1.mp3").tags.keys())

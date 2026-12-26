@@ -7,12 +7,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from mutagen.easymp4 import EasyMP4
 from mutagen.id3 import ID3, RVA2, TXXX, ID3NoHeaderError
 from mutagen.mp4 import MP4, MP4FreeForm
 
 from . import core
-
-M4A = (".m4a", ".mp4")
 
 
 def gain_tags(p: Path):
@@ -31,13 +30,14 @@ def gain_tags(p: Path):
 
 
 def backup_gain(run: core.Run, p: Path) -> None:
-    if core.read(p) is None:
+    t = core.read(p)
+    if t is None:
         return  # rsgain cannot write what cannot be read
     if p.suffix.lower() == ".mp3":
         tags, keys = gain_tags(p)
         old = [["rva2", f.desc, int(f.channel), f.gain, f.peak] if isinstance(f, RVA2) else
                ["txxx", f.desc, int(f.encoding), list(f.text)] for f in (tags[k] for k in keys)]
-    elif p.suffix.lower() in M4A:
+    elif isinstance(t, EasyMP4):  # not by extension: an MP3 named .m4a would stop the whole run
         f, keys = gain_tags(p)
         old = [["mp4", k, [base64.b64encode(bytes(v)).decode() for v in f.tags[k]]] for k in keys]
     else:
