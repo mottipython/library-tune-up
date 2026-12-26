@@ -98,8 +98,9 @@ def install(cfg, dry_run=False, assume_yes=False, inp=input, run=subprocess.run,
     where.mkdir(parents=True, exist_ok=True)
     for name, text in u.items():
         (where / name).write_text(text, encoding="utf-8")
-    run(["systemctl", "--user", "daemon-reload"])
-    run(["systemctl", "--user", "enable", "--now", *timers(u)])
+    for cmd in (["daemon-reload"], ["enable", "--now", *timers(u)]):
+        if run(["systemctl", "--user", *cmd]).returncode:
+            raise core.TuneupError(f"`systemctl --user {' '.join(cmd)}` failed: the timers are not running")
     print("Installed. Check with: tuneup schedule status. Accept today's audit as normal with: tuneup audit --accept")
     if not lingering(run):
         print("Timers only run while you are logged in. To run them while logged out:")

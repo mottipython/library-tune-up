@@ -254,3 +254,11 @@ def test_launchd_arguments_keep_spaces(lib, tmp_path):
     text = schedule.other_os(lib, "Darwin")
     plist = text[text.index("<?xml"): text.index("</plist>") + 8]
     assert str(lib.path) in plistlib.loads(plist.encode())["ProgramArguments"]
+
+
+def test_schedule_install_reports_systemctl_failure(lib, tmp_path):
+    from tuneup import schedule
+    lib.path = tmp_path / "tuneup.toml"
+    with pytest.raises(core.TuneupError):
+        schedule.install(lib, assume_yes=True, system=lambda: "Linux", where=tmp_path / "units",
+                         run=lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, stdout="yes"))
