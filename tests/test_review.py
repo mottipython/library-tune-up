@@ -369,3 +369,22 @@ def test_swapping_twice_leaves_staged_originals_alone(lib, tones, tmp_path):
     staged = sorted(p for p in lib.staging_dir.rglob("*") if p.is_file())
     soulseek.swap(lib, tsv)
     assert sorted(p for p in lib.staging_dir.rglob("*") if p.is_file()) == staged
+
+
+@needs_ffmpeg
+def test_verify_again_keeps_rows_already_judged(lib, tones, tmp_path):
+    from tuneup import soulseek
+    lib.slskd_downloads = tmp_path / "dl"
+    (tmp_path / "dl/y").mkdir(parents=True)
+    put(tones, lib.music_dir, "s/1.mp3", "a", title="One")
+    put(tones, lib.music_dir, "s/2.mp3", "b", title="Two")
+    new = tmp_path / "dl/y/1.flac"
+    shutil.copy(tones["d"], new)
+    files = {"s/1.mp3": ["x\\y\\1.flac", 1, 0], "s/2.mp3": ["x\\y\\2.flac", 1, 0]}
+    soulseek.save(lib, "cands.json", {"k": {"top": [[2, 0, "x\\y", "u", True, 0, 0, files]], "live": False}})
+    soulseek.save(lib, "sched.json", {"k": {"status": "done", "idx": 0, "folder": "x\\y"}})
+    soulseek.verify(lib)
+    soulseek.swap(lib, swap_tsv(tmp_path, "s/1.mp3", new))
+    soulseek.verify(lib)
+    rows = soulseek.load(lib, "verified.json", {})["k"]
+    assert [(r["library_path"], r["verdict"]) for r in rows] == [("s/1.mp3", "ok"), ("s/2.mp3", "missing")]

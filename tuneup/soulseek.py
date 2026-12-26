@@ -298,8 +298,12 @@ def verify(cfg, batch="") -> None:
     for k, e in sched.items():
         if e["status"] != "done" or k in done and all(r["verdict"] != "missing" for r in done[k]):
             continue
+        files = cands[k]["top"][e["idx"]][7]
         rows = []
-        for rel, (fname, _, _) in cands[k]["top"][e["idx"]][7].items():
+        for (rel, (fname, _, _)), was in zip(files.items(), done.get(k) or [None] * len(files)):
+            if was and was["verdict"] != "missing":
+                rows.append(was)  # may be swapped by now
+                continue
             local = cfg.slskd_downloads / e["folder"].replace("\\", "/").split("/")[-1] / fname.replace("\\", "/").split("/")[-1]
             rows.append(verdict(cfg, core.resolve(cfg.music_dir / rel, mp), local, cands[k]["live"]))  # paths may have moved
         done[k] = rows
