@@ -37,7 +37,8 @@ def systemd_word(p: str) -> str:
 
 
 def command(cfg, *args) -> str:
-    return " ".join(map(systemd_word, argv(cfg, *args)))
+    program, *rest = map(systemd_word, argv(cfg, *args))
+    return " ".join([program.replace("$$", "$"), *rest])  # systemd expands no variables in the program path
 
 
 def service(desc, cmd, extra=""):
