@@ -509,10 +509,9 @@ def test_backup_copies_db_with_hash_in_path(lib, tmp_path, monkeypatch):
 
 
 def test_track_number_is_not_taken_from_titles_or_dates():
-    from tuneup.proposals import DISC_PREFIX
     names = {"2-05 - Song": 5, "2-05 Song": 5, "01-05 - Song": 5, "12 - Song": 12, "01-99 Problems": 1, "02-1999": 2,
              "01-02 Medley": 1, "1997-11-22 Jam": 1997, "05-25-77 Jam": 5}
-    assert {n: core.num(DISC_PREFIX.sub("", n)) for n in names} == names
+    assert {n: core.name_numbers(n)[1] for n in names} == names
 
 
 def damaged(tones, root, rel, seed, keep, **tags):
@@ -709,3 +708,14 @@ def test_backup_never_mirrors_a_fresh_work_folder(lib, monkeypatch, code, listin
     assert backup.run(lib) == (0 if mirrored else 1)
     assert any(c[1] == "sync" and c[2] == str(lib.work_dir) for c in ran) == mirrored
     assert any(c[1] == "sync" and c[2] == str(lib.music_dir) for c in ran)
+
+
+def test_reorg_reads_disc_and_track_from_the_file_name(lib, tones):
+    from tuneup import reorg
+    names = ["1-05 - One.mp3", "2-05 - Two.mp3", "2-06 Three.mp3"]
+    for n in names:
+        put(tones, lib.music_dir, f"X/Y/{n}", "a", artist="X", album="Y", title=n[5:-4].strip(" -"))
+    put(tones, lib.music_dir, "X/Z/01-99 Problems.mp3", "a", artist="X", album="Z", title="99 Problems")
+    new = {r["old"]: r["new"] for r in core.read_tsv(reorg.plan(lib)) if r["old"].startswith("X/")}
+    assert new == {"X/Y/1-05 - One.mp3": "X/Y/1-05 - One.mp3", "X/Y/2-05 - Two.mp3": "X/Y/2-05 - Two.mp3",
+                   "X/Y/2-06 Three.mp3": "X/Y/2-06 - Three.mp3", "X/Z/01-99 Problems.mp3": "X/Z/01 - 99 Problems.mp3"}

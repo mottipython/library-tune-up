@@ -33,10 +33,10 @@ def plan(cfg, out=None) -> Path:
             aa, ar = g("albumartist"), g("artist")
             comp = g("compilation").lower() in ("1", "true", "yes") or aa.lower() == "various artists"
             artist = "Various Artists" if comp else (aa or ar or top or "Unknown Artist")
-            disc = g("discnumber")
+            disc, track, in_name = g("discnumber"), core.num(g("tracknumber")), core.name_numbers(fn)
             recs.append({"p": p, "src": p.parent, "artist": core.clean(artist), "album": g("album") or p.parent.name,
-                         "disc": core.num(disc), "dt": core.num(disc.partition("/")[2]),
-                         "track": core.num(g("tracknumber")) or core.num(fn), "title": g("title"),
+                         "disc": core.num(disc) or (0 if track else in_name[0]), "dt": core.num(disc.partition("/")[2]),
+                         "track": track or in_name[1], "title": g("title"),
                          "noart": not (aa or ar or comp)})
     canon = {}
     for r in recs:  # same name in different letter case -> one folder; different spellings stay apart

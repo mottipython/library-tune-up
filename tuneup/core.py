@@ -78,6 +78,12 @@ def num(s: str) -> int:
     return int(m.group(1)) if m else 0
 
 
+def name_numbers(name: str) -> tuple[int, int]:
+    """(disc or 0, track) of a file name: "2-05 - Song" and "2-05 Song", but not "01-99 Problems", "02-1999" or a date."""
+    m = re.match(r"(\d{1,2})-(?=\d{2,3} - )|([1-9])-(?=\d\d[ ._])", name)
+    return (int(m[1] or m[2]), num(name[m.end():])) if m else (0, num(name))
+
+
 def cell(v) -> str:
     return re.sub(r"[\t\r\n]+", " ", str(v))
 
