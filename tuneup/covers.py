@@ -259,6 +259,9 @@ def place(cfg, slugs_file, image_dir) -> None:
     with core.writer(cfg, "covers-place", f"covers place {slugs_file}") as run:
         for r in rows:
             d = cfg.music_dir / r["folder"]
+            if not core.inside(d, cfg.music_dir):
+                print(f"skip (outside music_dir): {r['folder']}")
+                continue
             art = next((p for p in (image_dir / f"{r['slug']}{e}" for e in (".png", ".jpg", ".jpeg", ".webp")) if p.exists()), None)
             if not art or not d.is_dir():
                 print(f"missing    {r['slug'] if not art else r['folder']}")

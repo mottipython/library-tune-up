@@ -47,3 +47,19 @@ def test_swap_stays_inside_music_dir(lib, tones, tmp_path):
     with pytest.raises(core.TuneupError):
         soulseek.swap(lib, swap_tsv(tmp_path, "../elsewhere/v.mp3", tones["c"]))
     assert victim.read_bytes() == before
+
+
+def slugs(tmp_path, folder):
+    from PIL import Image
+    art = tmp_path / "art"
+    art.mkdir(exist_ok=True)
+    Image.new("RGB", (50, 50), "red").save(art / "s.png")
+    row = {"folder": folder, "slug": "s", "line1": "a", "line2": "b", "line3": "c"}
+    return core.write_tsv(tmp_path / "slugs.tsv", [row], list(row)), art
+
+
+def test_covers_place_stays_inside_music_dir(lib, tmp_path):
+    from tuneup import covers
+    (tmp_path / "elsewhere").mkdir()
+    covers.place(lib, *slugs(tmp_path, "../elsewhere"))
+    assert not (tmp_path / "elsewhere/cover.jpg").exists()
