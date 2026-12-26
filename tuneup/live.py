@@ -36,12 +36,12 @@ def show_date(name: str) -> str | None:
 
 def folder_parts(name: str):
     """-> (date, set number or None, leftover text) for a dated folder name, else None."""
-    name = plain_dashes(name)
     date = show_date(name)
     if not date:
         return None
-    m = DATE.search(name) or SHORT.search(name)
-    rest = name[m.end():].strip(" -_·`")
+    plain = plain_dashes(name)
+    m = DATE.search(plain) or SHORT.search(plain)
+    rest = name[m.end():].strip(" -_·`\u2010\u2011\u2012\u2013\u2014\u2015")
     s = re.match(r"^(I{1,3}|IV)\b\s*(.*)$", rest)
     return date, (ROMAN.index(s[1]) if s else None), (s[2] if s else rest).strip(" -_,")
 

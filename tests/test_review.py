@@ -475,3 +475,8 @@ def test_cover_with_absurd_size_does_not_abort_the_run(lib, monkeypatch):
     monkeypatch.setattr(covers, "from_dated_release", lambda *a: None)
     covers.fetch(lib)
     assert (lib.music_dir / "the band/greatest/cover.jpg").exists()
+
+
+def test_folder_parts_keeps_dashes_in_the_venue():
+    from tuneup import live
+    assert live.folder_parts("1997-11-22 \u2013 Joel \u2013 Winston\u2013Salem") == ("1997-11-22", None, "Joel \u2013 Winston\u2013Salem")
