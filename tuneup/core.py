@@ -497,7 +497,7 @@ def writer(cfg, kind: str, command: str = ""):
         before = counts(cfg)
         run = Run(cfg, kind, command)
         info = {"id": run.id, "kind": kind, "command": command, "started": time.strftime("%Y-%m-%d %H:%M:%S"),
-                "completed": False}
+                "started_ns": time.time_ns(), "completed": False}
         (run.dir / "run.json").write_text(json.dumps(info, indent=1))
         ok = False
         try:

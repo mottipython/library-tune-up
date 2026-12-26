@@ -612,3 +612,26 @@ def test_swap_keeps_own_comment_and_lyrics(lib, tones, tmp_path):
             apev2.APEv2(p.with_suffix(new.suffix))
         journal.undo(lib, last=True, yes=True)
         assert core.sha1(p) == before
+
+
+def test_undo_last_takes_the_newest_run_within_a_second(lib, monkeypatch):
+    import json
+    import os
+
+    from tuneup import journal
+    real = core.time.strftime
+    monkeypatch.setattr(core.time, "strftime", lambda f, *a: "20260101-000000" if f == "%Y%m%d-%H%M%S" else real(f, *a))
+    kinds = ["reorg", "covers", "lyrics", "covers", "apply"]
+    for n, kind in enumerate(kinds):
+        with core.writer(lib, kind) as run:
+            (lib.music_dir / f"{n}.txt").write_text("x")
+            run.created(lib.music_dir / f"{n}.txt")
+    assert [r["kind"] for r in journal.runs(lib)] == kinds
+    for n, r in enumerate(journal.runs(lib)):  # as older versions left them
+        info = json.loads((r["dir"] / "run.json").read_text())
+        del info["started_ns"]
+        (r["dir"] / "run.json").write_text(json.dumps(info))
+        os.utime(r["dir"] / "after.jsonl", ns=(n * 10**6, n * 10**6))
+    assert [r["kind"] for r in journal.runs(lib)] == kinds
+    journal.undo(lib, last=True, yes=True)
+    assert not (lib.music_dir / "4.txt").exists() and (lib.music_dir / "3.txt").exists()

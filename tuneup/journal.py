@@ -8,11 +8,13 @@ from pathlib import Path
 
 from . import core
 
+CHANGES = ("tags.jsonl", "moves.tsv", "created.tsv", "art.tsv", "gain.jsonl")
+
 
 def runs(cfg) -> list[dict]:
     """All journaled runs, oldest first."""
     out = []
-    for d in sorted((cfg.work_dir / "journal").glob("*")):
+    for d in (cfg.work_dir / "journal").glob("*"):
         info = {"id": d.name, "kind": "?", "dir": d}
         try:
             info |= json.loads((d / "run.json").read_text())
@@ -20,7 +22,14 @@ def runs(cfg) -> list[dict]:
             pass
         info["dir"] = d
         out.append(info)
-    return out
+    return sorted(out, key=started)
+
+
+def started(r: dict) -> tuple:
+    """Sort key: the second in the run id, then the exact time. Older journals have none: they were closed in order."""
+    end = r["dir"] / "after.jsonl"
+    exact = r.get("started_ns") or (end if end.exists() else r["dir"]).stat().st_mtime_ns
+    return r["id"][:15], exact, r["id"]
 
 
 def history(cfg) -> None:
