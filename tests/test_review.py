@@ -276,3 +276,11 @@ def test_status_reads_db_with_hash_in_path(lib, tmp_path):
     db.close()
     assert status.snapshot(lib).get("tracks") == 1
     assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("data")) == ["data #1"]
+
+
+def test_audit_check_fails_without_music_dir(lib, tmp_path):
+    from tuneup import audit
+    lib.music_dir = tmp_path / "unmounted"
+    with pytest.raises(core.TuneupError):
+        audit.check(lib)
+    assert not audit.baseline_path(lib).exists()

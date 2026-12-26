@@ -75,6 +75,8 @@ def findings(cfg, tracks, unreadable) -> dict:
 
 
 def run(cfg, quiet=False) -> dict:
+    if not cfg.music_dir.is_dir():
+        raise core.TuneupError(f"music_dir {cfg.music_dir} does not exist (drive not mounted?)")
     tracks, bad = core.scan(cfg)
     F = findings(cfg, tracks, bad)
     report = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "tracks": len(tracks),
