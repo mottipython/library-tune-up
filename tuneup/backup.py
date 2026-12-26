@@ -47,7 +47,10 @@ def run(cfg, dry_run=False, skip_music=False) -> int:
     mirror(cfg.work_dir, "tuneup-work", "--exclude", "soulseek/**")
     if not skip_music:
         core.status(cfg, "backup", 1, 3, "music (the long one)")
-        mirror(cfg.music_dir, cfg.music_dir.name)
+        if next(core.walk_audio(cfg.music_dir), None):
+            mirror(cfg.music_dir, cfg.music_dir.name)
+        else:  # an unmounted drive looks like an empty library, and a mirror would empty the backup too
+            fails.append(f"music (no audio in {cfg.music_dir}: is the drive mounted?)")
     core.status(cfg, "backup", 2, 3, "secrets, encrypted")
     for p in cfg.backup_secrets:
         if not cfg.backup_crypt_remote:

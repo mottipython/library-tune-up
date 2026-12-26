@@ -252,3 +252,19 @@ def test_cli_wires_new_commands(lib, tmp_path, capsys):
         cli.main(["--config", str(path), *args])
     out = capsys.readouterr().out
     assert "tuneup-audit.timer" in out and "baseline accepted" in out
+
+
+def test_backup_never_mirrors_an_unmounted_library(lib, monkeypatch):
+    from types import SimpleNamespace
+    ran = []
+    lib.backup_remote = "remote:Backups"
+    monkeypatch.setattr(backup.shutil, "which", lambda name: name)
+    monkeypatch.setattr(backup.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or SimpleNamespace(returncode=0))
+    monkeypatch.setattr(backup.core, "notify", lambda *a: True)
+    assert backup.run(lib) == 0 and any(str(lib.music_dir) in c for c in ran)
+    ran.clear()
+    empty = lib.music_dir.parent / "unmounted"
+    empty.mkdir()
+    lib.music_dir = empty
+    assert backup.run(lib) == 1
+    assert ran and not any(str(empty) in c for c in ran)
