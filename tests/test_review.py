@@ -184,3 +184,14 @@ def test_undo_works_after_relative_folder_arguments(lib, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     journal.undo(lib, last=True, yes=True)
     assert embed.pictures(song) == []
+
+
+def test_undo_removes_created_file_outside_music(lib, tmp_path):
+    from tuneup import journal
+    out = tmp_path / "other/cover.jpg"
+    out.parent.mkdir()
+    with core.writer(lib, "covers") as run:
+        out.write_bytes(b"x")
+        run.created(out)
+    journal.undo(lib, last=True, yes=True)
+    assert not out.exists()

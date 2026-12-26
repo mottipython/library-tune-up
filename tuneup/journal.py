@@ -78,7 +78,8 @@ def undo_one(cfg, r: dict, force: bool) -> None:
             if core.is_audio(p):
                 run.stage(p, f"undone/{r['id']}")
             else:
-                keep = run.dir / "removed" / core.rel_to(p, cfg.music_dir)
+                rel = core.rel_to(p, cfg.music_dir) if core.inside(p, cfg.music_dir) else p.name
+                keep = core.free_name(run.dir / "removed" / rel)
                 keep.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(p, keep)
                 p.unlink()
