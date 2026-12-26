@@ -23,7 +23,8 @@ TOOLS = {
                "https://ffmpeg.org/download.html"),
     "ffprobe": (True, "reading durations of downloads", {"dnf": "ffmpeg", "apt": "ffmpeg", "pacman": "ffmpeg",
                 "brew": "ffmpeg", "winget": "Gyan.FFmpeg"}, "https://ffmpeg.org/download.html"),
-    "fpcalc": (False, "acoustic fingerprints: identify mystery tracks, prove duplicates, merge shows held twice",
+    "fpcalc": (False, "acoustic fingerprints: identify mystery tracks, prove duplicates, merge shows held twice, "
+                      "swap in Soulseek upgrades",
                {"dnf": "chromaprint-tools", "apt": "libchromaprint-tools", "pacman": "chromaprint", "brew": "chromaprint"},
                "https://acoustid.org/chromaprint"),
     "rsgain": (False, "ReplayGain loudness tags", {"dnf": "rsgain", "apt": "rsgain", "brew": "rsgain"},

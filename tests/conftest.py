@@ -29,6 +29,13 @@ def tones(tmp_path_factory):
     return out
 
 
+@pytest.fixture
+def any_recording(monkeypatch):
+    """Lets `soulseek swap` take the short test tones, which are not the same recording."""
+    from tuneup import soulseek
+    monkeypatch.setattr(soulseek, "same_recording", lambda old, new: (1.0, ""))
+
+
 def put(tones, root: Path, rel: str, tone: str, **tags) -> Path:
     p = root / rel
     p.parent.mkdir(parents=True, exist_ok=True)

@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 
@@ -64,7 +65,7 @@ def test_covers_place_stays_inside_music_dir(lib, tmp_path):
     assert not (tmp_path / "elsewhere/cover.jpg").exists()
 
 
-def test_swap_keeps_plain_lyrics(lib, tones, tmp_path):
+def test_swap_keeps_plain_lyrics(lib, any_recording, tones, tmp_path):
     from tuneup import soulseek
     put(tones, lib.music_dir, "s/1.mp3", "a", title="x")
     (lib.music_dir / "s/1.txt").write_text("words")
@@ -72,7 +73,7 @@ def test_swap_keeps_plain_lyrics(lib, tones, tmp_path):
     assert (lib.music_dir / "s/1.txt").exists()
 
 
-def test_swap_does_not_keep_peer_artwork(lib, tones, tmp_path):
+def test_swap_does_not_keep_peer_artwork(lib, any_recording, tones, tmp_path):
     from tuneup import embed, soulseek
     put(tones, lib.music_dir, "s/1.mp3", "a", title="x")
     peer = put(tones, tmp_path, "dl/1.mp3", "c")
@@ -148,7 +149,7 @@ def test_failed_search_is_not_saved_as_no_results(lib, monkeypatch):
     assert all(q.strip() for q in soulseek.queries("A", "")[0])
 
 
-def test_verify_rechecks_missing_downloads(lib, tmp_path):
+def test_verify_rechecks_missing_downloads(lib, any_recording, tmp_path):
     from tuneup import soulseek
     lib.slskd_downloads = tmp_path / "dl"
     top = [[1, 0, "x\\y", "u", True, 0, 0, {"the band/greatest/track_01.mp3": ["x\\y\\1.mp3", 1, 0]}]]
@@ -331,7 +332,7 @@ def test_damaged_download_is_not_ok_and_good_ones_are(tmp_path):
     from tuneup import soulseek
     from tuneup.config import Config
     cfg = Config(music_dir=tmp_path, work_dir=tmp_path / "w", staging_dir=tmp_path / "s")
-    make = lambda name, *args: subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anoisesrc=d=30:a=0.3", *args,
+    make = lambda name, *args: subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anoisesrc=d=30:a=0.3:c=pink:seed=1", *args,
                                                str(tmp_path / name)], check=True)
     make("a.flac")
     make("a.mp3")
@@ -361,7 +362,7 @@ def test_replaygain_goes_on_after_a_misnamed_file(lib, tones):
 
 
 @needs_ffmpeg
-def test_swapping_twice_leaves_staged_originals_alone(lib, tones, tmp_path):
+def test_swapping_twice_leaves_staged_originals_alone(lib, any_recording, tones, tmp_path):
     from tuneup import soulseek
     put(tones, lib.music_dir, "s/1.mp3", "a", title="x")
     tsv = swap_tsv(tmp_path, "s/1.mp3", tones["d"])
@@ -372,7 +373,7 @@ def test_swapping_twice_leaves_staged_originals_alone(lib, tones, tmp_path):
 
 
 @needs_ffmpeg
-def test_verify_again_keeps_rows_already_judged(lib, tones, tmp_path):
+def test_verify_again_keeps_rows_already_judged(lib, any_recording, tones, tmp_path):
     from tuneup import soulseek
     lib.slskd_downloads = tmp_path / "dl"
     (tmp_path / "dl/y").mkdir(parents=True)
@@ -579,7 +580,7 @@ def test_undo_restores_formats_without_easy_tags(lib, tones, ext):
 
 
 @needs_ffmpeg
-def test_swap_keeps_own_comment_and_lyrics(lib, tones, tmp_path):
+def test_swap_keeps_own_comment_and_lyrics(lib, any_recording, tones, tmp_path):
     from mutagen import apev2
     from mutagen.id3 import COMM, ID3, TXXX, USLT
 
@@ -615,7 +616,6 @@ def test_swap_keeps_own_comment_and_lyrics(lib, tones, tmp_path):
 
 def test_undo_last_takes_the_newest_run_within_a_second(lib, monkeypatch):
     import json
-    import os
 
     from tuneup import journal
     real = core.time.strftime
@@ -650,7 +650,7 @@ def test_undo_last_skips_dry_runs(lib):
 
 
 @needs_ffmpeg
-def test_undo_of_a_swap_leaves_a_file_moved_later_alone(lib, tones, tmp_path, capsys):
+def test_undo_of_a_swap_leaves_a_file_moved_later_alone(lib, any_recording, tones, tmp_path, capsys):
     from tuneup import journal, soulseek
     for n in (1, 2):
         put(tones, lib.music_dir, f"s/{n}.mp3", "a", title="x")
@@ -671,7 +671,7 @@ def test_undo_of_a_swap_leaves_a_file_moved_later_alone(lib, tones, tmp_path, ca
 
 
 @needs_ffmpeg
-def test_forced_undo_of_a_swap_leaves_a_file_moved_later_alone(lib, tones, tmp_path, capsys):
+def test_forced_undo_of_a_swap_leaves_a_file_moved_later_alone(lib, any_recording, tones, tmp_path, capsys):
     from tuneup import journal, soulseek
     for n in (1, 2):
         put(tones, lib.music_dir, f"s/{n}.mp3", "a", title="x")
@@ -719,3 +719,77 @@ def test_reorg_reads_disc_and_track_from_the_file_name(lib, tones):
     new = {r["old"]: r["new"] for r in core.read_tsv(reorg.plan(lib)) if r["old"].startswith("X/")}
     assert new == {"X/Y/1-05 - One.mp3": "X/Y/1-05 - One.mp3", "X/Y/2-05 - Two.mp3": "X/Y/2-05 - Two.mp3",
                    "X/Y/2-06 Three.mp3": "X/Y/2-06 - Three.mp3", "X/Z/01-99 Problems.mp3": "X/Z/01 - 99 Problems.mp3"}
+
+
+needs_fpcalc = pytest.mark.skipif(not (shutil.which("fpcalc") and shutil.which("ffmpeg")), reason="fpcalc or ffmpeg not installed")
+
+
+def other_end(tones, out, start=15):
+    """The test song up to `start` seconds, then different music of the same total length."""
+    other = "aevalsrc=0.5*sin(2*PI*t*(500+300*sin(0.9*t)))+0.3*sin(2*PI*t*(1400+200*sin(1.7*t))):d=25"
+    join = f"[0]atrim=0:{start}[a];[1]atrim={start}[b];[a][b]concat=v=0:a=1" if start else "[1]anull"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(tones["song.flac"]), "-f", "lavfi", "-i", other, "-filter_complex", join,
+                    str(out)], check=True)
+    return out
+
+
+@needs_fpcalc
+@pytest.mark.parametrize("case", ["same", "late start", "other", "other end", "short", "silent", "cancels out",
+                                  "broken fpcalc", "no fpcalc"])
+def test_swap_takes_only_the_same_recording(lib, tones, tmp_path, monkeypatch, capsys, case):
+    from tuneup import soulseek
+    old = put(tones, lib.music_dir, "s/1.mp3", "a" if case == "short" else "song.mp3", title="x")
+    new = tones["song.flac"]
+    if case == "late start":
+        new = tmp_path / "late.flac"
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(tones["song.flac"]), "-af", "adelay=1300:all=1", str(new)], check=True)
+    elif case.startswith("other"):
+        new = other_end(tones, tmp_path / "other.flac", 15 if case == "other end" else 0)
+    elif case == "short":
+        new = tones["a"]
+    elif case == "silent":
+        new = tmp_path / "silent.flac"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc", "-t", "25", str(new)], check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(new), str(old)], check=True)
+    elif case == "cancels out":  # left and right are opposite until the last 6 s, which are the same in both files
+        new = tmp_path / "opposite.flac"
+        for freq, out in ((500, old), (800, new)):
+            left, right = (f"{sign}0.4*sin(2*PI*t*({freq}+200*sin(1.3*t)))*lt(t,40)+0.4*sin(2*PI*t*(400+200*sin(2*t)))*gte(t,40)"
+                           for sign in ("", "-"))
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"aevalsrc='{left}|{right}':d=46", str(out)], check=True)
+    elif case == "broken fpcalc":
+        (tmp_path / "bin").mkdir()
+        (tmp_path / "bin/fpcalc").write_text("#!/bin/sh\nexit 2\n")
+        (tmp_path / "bin/fpcalc").chmod(0o755)
+        monkeypatch.setenv("PATH", str(tmp_path / "bin"), prepend=os.pathsep)
+    elif case == "no fpcalc":
+        which = shutil.which
+        monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None if name == "fpcalc" else which(name, *a, **k))
+    before = core.sha1(old)
+    soulseek.swap(lib, swap_tsv(tmp_path, "s/1.mp3", new))  # a file from an older version, without the same_recording column
+    out = capsys.readouterr().out
+    if case in ("same", "late start"):
+        assert not old.exists() and (lib.music_dir / "s/1.flac").exists(), out
+    else:
+        assert core.sha1(old) == before and [p.name for p in old.parent.iterdir()] == ["1.mp3"]
+        assert not list(lib.staging_dir.rglob("*.*")) and "skip s/1.mp3: " in out and "swapped 0" in out
+
+
+@needs_fpcalc
+def test_verify_shows_whether_it_is_the_same_recording(lib, tones, tmp_path, capsys):
+    from tuneup import soulseek
+    lib.slskd_downloads = tmp_path / "dl"
+    (tmp_path / "dl/y").mkdir(parents=True)
+    for n in (1, 2):
+        put(tones, lib.music_dir, f"s/{n}.mp3", "song.mp3", title="x")
+    shutil.copy(tones["song.flac"], tmp_path / "dl/y/1.flac")
+    other_end(tones, tmp_path / "dl/y/2.flac")
+    files = {f"s/{n}.mp3": [f"x\\y\\{n}.flac", 1, 0] for n in (1, 2)}
+    soulseek.save(lib, "cands.json", {"k": {"top": [[2, 0, "x\\y", "u", True, 0, 0, files]], "live": False}})
+    soulseek.save(lib, "sched.json", {"k": {"status": "done", "idx": 0, "folder": "x\\y"}})
+    soulseek.verify(lib)
+    out = capsys.readouterr().out
+    assert "same recording yes" in out and "same recording no: " in out and "1 / 2 ok" in out
+    rows = core.read_tsv(soulseek.assemble(lib))
+    assert [r["verdict"] for r in rows] == ["ok", "not-proven"]
+    assert rows[0]["same_recording"].startswith("yes") and rows[1]["same_recording"].startswith("no: ")

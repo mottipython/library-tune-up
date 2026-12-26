@@ -26,12 +26,13 @@ RG = {"replaygain_track_gain", "replaygain_track_peak", "replaygain_album_gain",
 SOURCE = re.compile(r"\s*\((?:\d+(?:st|nd|rd|th) source|source \d+)\)$", re.I)
 
 
-def raw_fp(path) -> list[int]:
+def raw_fp(*source, seconds=90, pcm=None) -> list[int]:
+    """Raw Chromaprint of the first `seconds` (0 = all) of a file, or of `pcm` with its format options as source."""
     if not shutil.which("fpcalc"):
         return []
-    out = subprocess.run(["fpcalc", "-raw", "-length", "90", str(path)], capture_output=True, text=True).stdout
-    m = re.search(r"FINGERPRINT=(.*)", out)
-    return [int(x) for x in m.group(1).split(",") if x] if m else []
+    out = subprocess.run(["fpcalc", "-raw", "-length", str(seconds), *map(str, source)], input=pcm, capture_output=True).stdout
+    m = re.search(rb"FINGERPRINT=(.*)", out)
+    return [int(x) for x in m.group(1).split(b",") if x.strip()] if m else []
 
 
 def similarity(a: list[int], b: list[int]) -> float:
@@ -45,6 +46,48 @@ def similarity(a: list[int], b: list[int]) -> float:
             bits = sum(bin((x ^ y) & 0xFFFFFFFF).count("1") for x, y in pairs)
             best = max(best, 1 - bits / (32 * len(pairs)))
     return best
+
+
+RATE, HOP = 11025, 1365  # Chromaprint works on mono audio at this rate and makes one item per HOP samples
+WINDOW, SHIFT = 81, 24  # items: 10 s, 3 s
+SAME = 0.95  # measured on real music: see playbooks/soulseek.md
+
+
+def same_recording(old, new) -> tuple[float, str]:
+    """(score, "" or why the two files are not proven to be the same recording).
+
+    The score is the share of equal fingerprint bits in the worst 10 seconds of the whole track, so a good average
+    cannot hide a part that differs. Up to 3 s more or less at the start is allowed: the offset is found in whole
+    fingerprint items, and in quarters of an item by leaving out a little of the new file's start."""
+    import numpy as np
+    if not shutil.which("fpcalc"):
+        return 0.0, "fpcalc is not installed, so nothing proves it is the same recording"
+    pcm = [subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(p), "-map", "0:a:0", "-ac", "1", "-ar", str(RATE),
+                           "-f", "s16le", "-"], capture_output=True).stdout for p in (old, new)]
+    if min(map(len, pcm)) < 2 * RATE * 20:
+        return 0.0, "too short to compare (under 20 s)"
+
+    def fingerprint(samples):
+        return np.array(raw_fp("-format", "s16le", "-rate", RATE, "-channels", 1, "-", seconds=0, pcm=samples),
+                        dtype=np.int64).astype(np.uint32)
+    a, best = fingerprint(pcm[0]), (0.0, None)
+    for quarter in range(4):
+        b = fingerprint(pcm[1][2 * (quarter * HOP // 4):])
+        if any(len(np.unique(x)) < max(20, len(x) / 2) for x in (a, b)):  # silence matches any other silence
+            return 0.0, "no usable fingerprint (silent, or left and right cancel out)"
+        for off in range(-SHIFT, SHIFT + 1):
+            x, y = a[max(0, -off):], b[max(0, off):]
+            n = min(len(x), len(y))
+            if n < WINDOW or max(len(a), len(b)) - n > 2 * SHIFT:
+                continue
+            equal = 1 - np.unpackbits((x[:n] ^ y[:n]).view(np.uint8)).reshape(n, 32).mean(axis=1)
+            if equal.mean() > best[0]:
+                best = float(equal.mean()), equal
+    if best[1] is None:
+        return 0.0, "the lengths differ too much"
+    total = np.concatenate([[0], np.cumsum(best[1])])
+    score = float((total[WINDOW:] - total[:-WINDOW]).min() / WINDOW)
+    return score, "" if score >= SAME else f"not proven to be the same recording ({score:.3f}, needs {SAME})"
 
 
 def quality(t) -> tuple:

@@ -2,9 +2,10 @@
 
 find    search slskd per album, keep the best candidate folders       (no downloads)
 run     download scheduler: at most `max_users` peers, stalled peers replaced, 3 tries per album
-verify  each download: decodes, duration matches, FLAC has no lossy-encoder cliff (fake FLAC)
+verify  each download: decodes, duration matches, FLAC has no lossy-encoder cliff (fake FLAC), same recording
 assemble -> proposals/soulseek-swap.tsv with a verdict per track (human approves rows)
-swap    approved `ok` rows: the new file takes the old one's tags and place, the old file goes to staging
+swap    approved `ok` rows, once more proven to be the same recording: the new file takes the old one's tags and
+        place, the old file goes to staging
 """
 from __future__ import annotations
 
@@ -25,10 +26,12 @@ from mutagen.flac import FLAC
 from mutagen.id3 import ID3, ID3NoHeaderError
 
 from . import core
+from .mergeshows import same_recording
 from .proposals import APPROVED
 from .replaygain import gain_tags
 
-SWAP_FIELDS = ["library_path", "new_path", "old_kbps", "format", "quality", "duration_diff", "verdict", "note", "approve"]
+SWAP_FIELDS = ["library_path", "new_path", "old_kbps", "format", "quality", "duration_diff", "verdict", "same_recording", "note",
+               "approve"]
 NO_COPY = {"replaygain_track_gain", "replaygain_track_peak", "replaygain_album_gain", "replaygain_album_peak",
            "encodedby", "length"}
 
@@ -294,7 +297,11 @@ def verdict(cfg, lib_path: Path, new: Path, live: bool) -> dict:
         v = "suspect-transcode"
     elif live and dd > 1.5:
         v = "different-source"
-    return row | {"duration_diff": f"{dd:.2f}", "verdict": v, "note": note}
+    score, why = same_recording(lib_path, new)
+    if v == "ok" and why:
+        v = "not-proven"
+    return row | {"duration_diff": f"{dd:.2f}", "verdict": v, "same_recording": f"no: {why}" if why else f"yes ({score:.3f})",
+                  "note": note}
 
 
 def verify(cfg, batch="") -> None:
@@ -317,10 +324,13 @@ def verify(cfg, batch="") -> None:
         done[k] = rows
         save(cfg, "verified.json", done, batch)
         print(k, sum(r["verdict"] == "ok" for r in rows), "/", len(rows), "ok", flush=True)
+        for r in rows:
+            if r.get("same_recording"):
+                print("   same recording", r["same_recording"], "-", r["library_path"], flush=True)
 
 
 def assemble(cfg, batch="") -> Path:
-    rank = {"ok": 0, "different-source": 1, "suspect-transcode": 2, "mismatch": 3, "missing": 4}
+    rank = {"ok": 0, "not-proven": 1, "different-source": 2, "suspect-transcode": 3, "mismatch": 4, "missing": 5}
     best = {}
     for rows in load(cfg, "verified.json", {}, batch).values():
         for r in rows:
@@ -406,6 +416,10 @@ def swap(cfg, tsv, dry_run=False) -> None:
             new = old.with_suffix(src.suffix.lower())
             if not (old.exists() and src.exists() and run.in_library(old)) or (new != old and new.exists()):
                 print("skip", r["library_path"])
+                continue
+            _, why = same_recording(old, src)  # again, because either file may have changed since verify
+            if why:
+                print(f"skip {r['library_path']}: {why}")
                 continue
             print(("would swap " if dry_run else "swap ") + core.rel_to(old, cfg.music_dir))
             if dry_run:
