@@ -168,3 +168,19 @@ def test_failed_musicbrainz_request_is_retried(lib, monkeypatch):
     monkeypatch.setattr(core, "http", lambda *a, **k: next(replies))
     assert mb.mb(lib, "artist", query="x") is None
     assert mb.mb(lib, "artist", query="x") == {"artists": []}
+
+
+def test_undo_works_after_relative_folder_arguments(lib, monkeypatch, tmp_path):
+    from PIL import Image
+    from tuneup import cli, config, embed, journal
+    album = lib.music_dir / "Other Artist/Some Album"
+    Image.new("RGB", (50, 50), "red").save(album / "cover.jpg")
+    toml = tmp_path / "tuneup.toml"
+    toml.write_text(config.dump({"music_dir": lib.music_dir, "work_dir": lib.work_dir, "staging_dir": lib.staging_dir}))
+    monkeypatch.chdir(lib.music_dir)
+    cli.main(["--config", str(toml), "embed-covers", "Other Artist/Some Album"])
+    song = album / "01 - Opening.flac"
+    assert embed.pictures(song)
+    monkeypatch.chdir(tmp_path)
+    journal.undo(lib, last=True, yes=True)
+    assert embed.pictures(song) == []
