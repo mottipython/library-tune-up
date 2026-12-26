@@ -266,7 +266,7 @@ def place(cfg, slugs_file, image_dir, dry_run=False) -> None:
     placed = 0
     with core.writer(cfg, "covers-place", f"covers place {slugs_file}") as run:
         for r in rows:
-            d = cfg.music_dir / r["folder"]
+            d = core.library_path(cfg, cfg.music_dir / r["folder"])
             if not core.inside(d, cfg.music_dir):
                 print(f"skip (outside music_dir): {r['folder']}")
                 continue

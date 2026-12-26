@@ -413,3 +413,23 @@ def test_failures_cached_by_older_versions_are_retried(lib, monkeypatch):
     monkeypatch.setattr(mb, "_cache", {"artist?query=x": None})
     monkeypatch.setattr(core, "http", lambda *a, **k: {"artists": []})
     assert mb.mb(lib, "artist", query="x") == {"artists": []}
+
+
+def test_folder_arguments_in_a_symlinked_library(lib, monkeypatch, tmp_path):
+    from tuneup import cli, config
+    link = tmp_path / "link"
+    link.symlink_to(lib.music_dir)
+    toml = tmp_path / "tuneup.toml"
+    toml.write_text(config.dump({"music_dir": link, "work_dir": lib.work_dir, "staging_dir": lib.staging_dir}))
+    monkeypatch.chdir(link)
+    show = "Jam Band/1997-11-22 Hampton"
+    cli.main(["--config", str(toml), "covers", "fetch", show])
+    cli.main(["--config", str(toml), "covers", "prompts", show])
+    row = core.read_tsv(lib.work_dir / "cover_prompts.slugs.tsv")[0]
+    assert row["folder"] == show
+    for folder in (show, str(lib.music_dir / show)):  # older versions wrote the real path
+        tsv, art = slugs(tmp_path, folder)
+        placed = (link / show / "cover.jpg").read_bytes()
+        cli.main(["--config", str(toml), "covers", "place", str(tsv), str(art)])
+        assert (link / show / "cover.jpg").read_bytes() != placed
+        (link / show / "cover.jpg").write_bytes(b"old")

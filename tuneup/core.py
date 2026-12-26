@@ -245,6 +245,15 @@ def inside(p, root) -> bool:
         return False
 
 
+def library_path(cfg, p) -> Path:
+    """Absolute, spelled the way music_dir is: in a library reached by a symlink the shell reports the real folder."""
+    for resolve_links in (os.path.abspath, os.path.realpath):
+        full, root = resolve_links(p), resolve_links(cfg.music_dir)
+        if inside(full, root):
+            return Path(cfg.music_dir, os.path.relpath(full, root))
+    return Path(os.path.abspath(p))
+
+
 def album_dirs(cfg):
     return sorted({p.parent for p in walk_audio(cfg.music_dir, [cfg.staging_dir])})
 
