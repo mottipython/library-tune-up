@@ -648,3 +648,41 @@ def test_undo_last_skips_dry_runs(lib):
     assert not list(lib.music_dir.rglob("cover.jpg"))
     with pytest.raises(core.TuneupError):
         journal.undo(lib, last=True, yes=True)
+
+
+@needs_ffmpeg
+def test_undo_of_a_swap_leaves_a_file_moved_later_alone(lib, tones, tmp_path, capsys):
+    from tuneup import journal, soulseek
+    for n in (1, 2):
+        put(tones, lib.music_dir, f"s/{n}.mp3", "a", title="x")
+        (lib.music_dir / f"s/{n}.lrc").write_text("la")
+    rows = [{"library_path": f"s/{n}.mp3", "new_path": str(tones["d"]), "verdict": "ok", "approve": "y"} for n in (1, 2)]
+    soulseek.swap(lib, core.write_tsv(tmp_path / "swap.tsv", rows, list(rows[0])))
+    swap_id = journal.runs(lib)[-1]["id"]
+    with core.writer(lib, "reorg") as run:
+        run.move(lib.music_dir / "s/1.flac", lib.music_dir / "s/01 - One.flac")
+    files = lambda: sorted(p.name for p in (lib.music_dir / "s").iterdir())
+    now = files()
+    with pytest.raises(core.TuneupError, match="moved since"):
+        journal.undo(lib, swap_id, yes=True)
+    assert files() == now
+    journal.undo(lib, last=True, yes=True)  # the rename, after which the swap can be undone
+    journal.undo(lib, swap_id, yes=True)
+    assert files() == ["1.lrc", "1.mp3", "2.lrc", "2.mp3"]
+
+
+@needs_ffmpeg
+def test_forced_undo_of_a_swap_leaves_a_file_moved_later_alone(lib, tones, tmp_path, capsys):
+    from tuneup import journal, soulseek
+    for n in (1, 2):
+        put(tones, lib.music_dir, f"s/{n}.mp3", "a", title="x")
+        (lib.music_dir / f"s/{n}.lrc").write_text("la")
+    rows = [{"library_path": f"s/{n}.mp3", "new_path": str(tones["d"]), "verdict": "ok", "approve": "y"} for n in (1, 2)]
+    soulseek.swap(lib, core.write_tsv(tmp_path / "swap.tsv", rows, list(rows[0])))
+    swap_id = journal.runs(lib)[-1]["id"]
+    with core.writer(lib, "reorg") as run:
+        run.move(lib.music_dir / "s/1.flac", lib.music_dir / "s/01 - One.flac")
+    journal.undo(lib, swap_id, yes=True, force=True)
+    assert "left alone" in capsys.readouterr().out
+    assert sorted(p.name for p in (lib.music_dir / "s").iterdir()) == ["01 - One.flac", "01 - One.lrc", "2.lrc", "2.mp3"]
+    assert (lib.staging_dir / "replaced/s/1.mp3").exists()

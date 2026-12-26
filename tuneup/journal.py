@@ -52,9 +52,25 @@ def jsonl(path) -> list[dict]:
     return [json.loads(x) for x in core.read_lines(path)]
 
 
+def moves(d: Path) -> list[tuple[Path, Path]]:
+    return [tuple(map(Path, x.split("\t"))) for x in core.read_lines(d / "moves.tsv")]
+
+
+def moved_on(cfg, d: Path) -> dict[Path, Path]:
+    """Files a swap brought in from staging that a later run moved: {where the swap put it: where it is now}."""
+    at = {new: new for old, new in moves(d) if core.is_audio(new) and core.inside(old, cfg.staging_dir)
+          and not core.inside(new, cfg.staging_dir)}
+    rows = [x.split("\t") for x in core.read_lines(cfg.work_dir / "manifest.tsv")] if at else []
+    last = max((i for i, r in enumerate(rows) if r[0] == d.name), default=len(rows))
+    for _, old, new, *_ in rows[last + 1:]:
+        if Path(old) in at:
+            at[Path(new)] = at.pop(Path(old))
+    return {put: now for now, put in at.items() if now != put and now.exists()}
+
+
 def changed_since(cfg, d: Path) -> list[str]:
     """Files the run touched that differ from how the run left them."""
-    mp, out = core.load_manifest(cfg.work_dir), []
+    mp, out = core.load_manifest(cfg.work_dir), [f"moved since: {p} -> {now}" for p, now in moved_on(cfg, d).items()]
     for rec in jsonl(d / "after.jsonl"):
         p = core.resolve(rec["path"], mp)
         if not p.exists():
@@ -82,6 +98,10 @@ def undo_one(cfg, r: dict, force: bool) -> None:
                                + "\n  ".join(problems[:30]) + "\nUndo the later runs first, or pass --force.")
     from .embed import restore_art
     from .replaygain import restore_gain
+    keep = moved_on(cfg, d)
+    stay = {p.with_suffix("") for p in keep}
+    for p, now in keep.items():
+        print(f"warning: left alone, a later run moved it: {now}. The original stays in {cfg.staging_dir}")
     with core.writer(cfg, "undo", f"undo {r['id']}") as run:
         for p in reversed(core.read_lines(d / "created.tsv")):
             p = Path(p)
@@ -96,8 +116,9 @@ def undo_one(cfg, r: dict, force: bool) -> None:
                 shutil.copy2(p, keep)
                 p.unlink()
         restore_art(run, d)
-        for line in reversed(core.read_lines(d / "moves.tsv")):
-            old, new = map(Path, line.split("\t"))
+        for old, new in reversed(moves(d)):
+            if stay & {old.with_suffix(""), new.with_suffix("")}:
+                continue
             if not new.exists():
                 print(f"skip (not there any more): {new}")
                 continue
