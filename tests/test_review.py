@@ -124,3 +124,11 @@ def test_setup_keeps_other_settings(tmp_path):
     after = config.load(path)
     for name in ("status_port", "backup_secrets", "photo_aliases", "lyrics_skip_artists", "backup_remote"):
         assert getattr(after, name) == getattr(before, name), name
+
+
+def test_failed_lyrics_lookup_is_retried(lib, monkeypatch):
+    from tuneup import lyrics
+    monkeypatch.setattr(core, "http", lambda *a, **k: None)
+    with pytest.raises(core.TuneupError):
+        lyrics.run(lib)
+    assert not any("notfound" in x for x in core.read_lines(lib.work_dir / "lyrics_log.tsv"))
