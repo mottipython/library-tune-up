@@ -203,3 +203,12 @@ def test_error_page_is_not_saved_as_artist_photo(lib, monkeypatch):
     monkeypatch.setattr(core, "http", lambda *a, **k: b"<html>quota exceeded</html>" * 300)
     artist_photos.run(lib)
     assert not list(lib.music_dir.rglob("artist.jpg"))
+
+
+def test_bad_cover_download_does_not_abort_the_run(lib, monkeypatch):
+    from tuneup import covers
+    lib.musicbrainz_contact = "x@example.invalid"
+    monkeypatch.setattr(covers, "from_musicbrainz", lambda *a: (b"<html>", "Cover Art Archive: x"))
+    monkeypatch.setattr(covers, "from_dated_release", lambda *a: None)
+    covers.fetch(lib)
+    assert (lib.music_dir / "the band/greatest/cover.jpg").exists()

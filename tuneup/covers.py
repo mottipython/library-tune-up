@@ -186,14 +186,22 @@ def fetch(cfg, folders=None, generate_posters=True, dry_run=False) -> None:
                 got = from_dated_release(cfg, artist, date) if date else from_musicbrainz(cfg, artist, tags["album"] or d.name)
             if not got and date and re.sub(r"\W", "", artist.lower()) == "phish":
                 got = from_phishin(cfg, date)
+            art = None
+            if got:
+                try:
+                    art = Image.open(io.BytesIO(got[0])).convert("RGB")
+                except OSError:
+                    print(f"not an image, ignored: {got[1]}")
+                    got = None
             if got:
                 found += 1
             elif generate_posters:
                 got = generate(poster_lines(d, tags), artist + d.name), "generated poster"
+                art = Image.open(io.BytesIO(got[0]))
                 made += 1
             print(f"{(got[1] if got else 'none')[:40]:40}  {core.rel_to(d, cfg.music_dir)}", flush=True)
             if got and not dry_run:
-                Image.open(io.BytesIO(got[0])).convert("RGB").save(d / "cover.jpg", "JPEG", quality=92)
+                art.save(d / "cover.jpg", "JPEG", quality=92)
                 run.created(d / "cover.jpg")
                 if got[1] == "generated poster":
                     with open(gen_log, "a", encoding="utf-8") as f:
