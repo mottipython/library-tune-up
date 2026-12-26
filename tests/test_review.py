@@ -284,3 +284,11 @@ def test_audit_check_fails_without_music_dir(lib, tmp_path):
     with pytest.raises(core.TuneupError):
         audit.check(lib)
     assert not audit.baseline_path(lib).exists()
+
+
+def test_replaygain_failure_is_an_error(lib, monkeypatch):
+    from tuneup import replaygain
+    monkeypatch.setattr(replaygain.shutil, "which", lambda t: "/bin/rsgain")
+    monkeypatch.setattr(replaygain.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "boom"))
+    with pytest.raises(core.TuneupError):
+        replaygain.run(lib, [lib.music_dir / "the band/greatest"])

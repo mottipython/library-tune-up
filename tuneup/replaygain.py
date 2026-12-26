@@ -89,3 +89,5 @@ def run(cfg, folders=None) -> None:
             w.writes += len(files)
     core.status(cfg, "replaygain", finished=f"replaygain: {len(dirs) - failed} albums")
     print(f"{len(dirs) - failed} albums tagged, {failed} failed. Undo: tuneup undo {w.id}")
+    if failed:
+        raise core.TuneupError(f"rsgain failed on {failed} albums")
