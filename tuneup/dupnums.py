@@ -24,7 +24,9 @@ def release_positions(cfg, rid: str) -> dict:
 
 
 def same_audio(a: dict, b: dict) -> bool:
-    if a["md5"] and a["md5"] == b["md5"]:
+    if not (a["md5"] and b["md5"]):
+        return False  # damaged files prove nothing, not even with equal fingerprints
+    if a["md5"] == b["md5"]:
         return True
     return bool(a["fp"] and b["fp"] and a["fp"][1] == b["fp"][1] and abs(a["fp"][0] - b["fp"][0]) <= 1)
 

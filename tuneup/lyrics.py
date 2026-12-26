@@ -7,7 +7,6 @@ Never overwrites; each new file is journaled, so undo removes it. Resumable via 
 from __future__ import annotations
 
 import re
-import unicodedata
 import urllib.parse
 
 from . import core
@@ -16,9 +15,8 @@ API = "https://lrclib.net/api/"
 
 
 def norm(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().casefold()
-    s = re.sub(r"\s*[\(\[].*?[\)\]]", "", s.replace("&", "and"))
-    return " ".join(re.sub(r"[^\w ]", " ", s).split())
+    s = core.fold(s).replace("&", "and")
+    return core.words(re.sub(r"\s*[\(\[].*?[\)\]]", "", s) or s)
 
 
 def find(cfg, artist, title, album, length, live):
@@ -33,7 +31,9 @@ def find(cfg, artist, title, album, length, live):
                 return "instrumental", ""
             if d.get("plainLyrics"):
                 return "plain", d["plainLyrics"]
-    hits = core.http(cfg, API + "search?" + urllib.parse.urlencode({"artist_name": artist, "track_name": title})) or []
+    hits = core.http(cfg, API + "search?" + urllib.parse.urlencode({"artist_name": artist, "track_name": title}))
+    if hits is None:
+        return "error", ""
     hits = [h for h in hits if norm(h.get("trackName")) == norm(title) and norm(h.get("artistName")) == norm(artist)]
     if not live:
         synced = [h for h in hits if h.get("syncedLyrics") and abs((h.get("duration") or 0) - length) <= 3]
@@ -52,7 +52,7 @@ def run(cfg, folders=None, synced_only=False) -> None:
     skip_artist = {norm(a) for a in cfg.lyrics_skip_artists}
     tracks, _ = core.scan(cfg, folders)
     tracks = [t for t in tracks if t.rel not in done]
-    got = {"synced": 0, "plain": 0}
+    got, failed = {"synced": 0, "plain": 0}, 0
     with core.writer(cfg, "lyrics", "lyrics") as w, open(log_file, "a", encoding="utf-8") as log:
         for n, t in enumerate(tracks, 1):
             if n % 20 == 0:
@@ -67,6 +67,9 @@ def run(cfg, folders=None, synced_only=False) -> None:
                 result = "skipped"
             else:
                 result, text = find(cfg, artist, title, t.tags["album"], t.length, live)
+                if result == "error":
+                    failed += 1
+                    continue
                 if result == "plain" and synced_only:
                     result = "plain-not-wanted"
                 if result in got:
@@ -79,3 +82,5 @@ def run(cfg, folders=None, synced_only=False) -> None:
             log.flush()
     core.status(cfg, "lyrics", finished=f"lyrics: {got['synced']} synced, {got['plain']} plain")
     print(f"{got['synced']} synced (.lrc), {got['plain']} plain (.txt). Undo: tuneup undo {w.id}")
+    if failed:
+        raise core.TuneupError(f"{failed} lookups failed; run `tuneup lyrics` again to retry them")

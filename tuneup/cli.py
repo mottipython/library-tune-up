@@ -109,6 +109,10 @@ def need(value, what):
     return value
 
 
+def library_paths(cfg, paths) -> list[str]:
+    return [str(core.library_path(cfg, p)) for p in paths]
+
+
 def dispatch(a) -> int:
     if a.cmd == "setup":
         from .setup import setup
@@ -168,20 +172,20 @@ def dispatch(a) -> int:
         if a.action == "place":
             if len(a.args) != 2:
                 raise core.TuneupError("usage: tuneup covers place SLUGS.tsv IMAGE_DIR")
-            covers.place(cfg, *a.args)
+            covers.place(cfg, *a.args, dry_run=a.dry_run)
         elif a.action == "prompts":
-            covers.prompts(cfg, a.args)
+            covers.prompts(cfg, library_paths(cfg, a.args))
         else:
-            covers.fetch(cfg, a.args, not a.no_generate, a.dry_run)
+            covers.fetch(cfg, library_paths(cfg, a.args), not a.no_generate, a.dry_run)
     elif a.cmd == "embed-covers":
         from .embed import embed
-        embed(cfg, a.folders, a.dry_run)
+        embed(cfg, library_paths(cfg, a.folders), a.dry_run)
     elif a.cmd == "replaygain":
         from . import replaygain
-        replaygain.run(cfg, a.folders)
+        replaygain.run(cfg, library_paths(cfg, a.folders))
     elif a.cmd == "lyrics":
         from . import lyrics
-        lyrics.run(cfg, a.folders, a.synced_only)
+        lyrics.run(cfg, library_paths(cfg, a.folders), a.synced_only)
     elif a.cmd == "artist-photos":
         from . import artist_photos
         artist_photos.run(cfg, a.dry_run)
@@ -200,9 +204,11 @@ def dispatch(a) -> int:
             apply(cfg, need(a.tsv, "proposal TSV"), "HIGH", a.dry_run, kind="mb")
     elif a.cmd == "dupnums":
         from . import dupnums
-        dupnums.run(cfg, a.folders, a.dry_run)
+        dupnums.run(cfg, library_paths(cfg, a.folders), a.dry_run)
     elif a.cmd == "soulseek":
         from . import soulseek as ss
+        if a.dry_run and a.action != "swap":
+            raise core.TuneupError("--dry-run only works with `soulseek swap`")
         if a.action == "swap":
             ss.swap(cfg, need(a.tsv, "swap TSV"), a.dry_run)
         elif a.action == "retry":

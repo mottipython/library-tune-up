@@ -6,6 +6,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tomllib
 import urllib.request
 from pathlib import Path
 
@@ -22,7 +23,8 @@ TOOLS = {
                "https://ffmpeg.org/download.html"),
     "ffprobe": (True, "reading durations of downloads", {"dnf": "ffmpeg", "apt": "ffmpeg", "pacman": "ffmpeg",
                 "brew": "ffmpeg", "winget": "Gyan.FFmpeg"}, "https://ffmpeg.org/download.html"),
-    "fpcalc": (False, "acoustic fingerprints: identify mystery tracks, prove duplicates, merge shows held twice",
+    "fpcalc": (False, "acoustic fingerprints: identify mystery tracks, prove duplicates, merge shows held twice, "
+                      "swap in Soulseek upgrades",
                {"dnf": "chromaprint-tools", "apt": "libchromaprint-tools", "pacman": "chromaprint", "brew": "chromaprint"},
                "https://acoustid.org/chromaprint"),
     "rsgain": (False, "ReplayGain loudness tags", {"dnf": "rsgain", "apt": "rsgain", "brew": "rsgain"},
@@ -200,6 +202,14 @@ def doctor(cfg_path=None, interactive=None, inp=input, run=subprocess.run, which
     return bad
 
 
+def existing(path: Path) -> dict:
+    """The current file as dump() takes it: table entries as 'table.key'."""
+    out = {}
+    for k, v in tomllib.loads(path.read_text(encoding="utf-8")).items():
+        out |= {f"{k}.{sub}": x for sub, x in v.items()} if isinstance(v, dict) else {k: v}
+    return out
+
+
 def setup(cfg_path=None, inp=input, run=subprocess.run, which=shutil.which) -> None:
     """Walk a newcomer through everything and write tuneup.toml. Safe to run again."""
     path = config_mod.config_path(cfg_path)
@@ -252,11 +262,12 @@ def setup(cfg_path=None, inp=input, run=subprocess.run, which=shutil.which) -> N
         v["backup.remote"] = ask("rclone destination for mirrors (e.g. gdrive:Backups)", cur.get("backup.remote", ""), inp)
         v["backup.crypt_remote"] = ask("encrypted rclone remote for secrets (e.g. gcrypt:)", cur.get("backup.crypt_remote", ""), inp)
 
+    text = config_mod.dump((existing(path) if path.exists() else {}) | v)
     if path.exists() and not yes(f"\nOverwrite {path}?", inp):
         print("Nothing written. This is what it would contain:\n")
-        print(config_mod.dump(v))
+        print(text)
         return
-    path.write_text(config_mod.dump(v), encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
     print(f"\nWrote {path}. Now checking everything:\n")
     doctor(path, inp=inp, run=run, which=which)
     if yes("\nSchedule the nightly backup and the weekly audit check now (shows the units first)?", inp):

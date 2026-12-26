@@ -18,8 +18,12 @@ ROMAN = ["", "I", "II", "III", "IV", "V"]
 _relisten: dict = {}
 
 
+def plain_dashes(name: str) -> str:
+    return re.sub(r"[‐-―]", "-", name or "")
+
+
 def show_date(name: str) -> str | None:
-    name = re.sub(r"[‐-―]", "-", name or "")
+    name = plain_dashes(name)
     m = DATE.search(name)
     if m:
         return f"{m[1]}-{m[2]}-{m[3]}"
@@ -35,14 +39,15 @@ def folder_parts(name: str):
     date = show_date(name)
     if not date:
         return None
-    m = DATE.search(name) or SHORT.search(name)
-    rest = name[m.end():].strip(" -_·`")
+    plain = plain_dashes(name)
+    m = DATE.search(plain) or SHORT.search(plain)
+    rest = name[m.end():].strip(" -_·`\u2010\u2011\u2012\u2013\u2014\u2015")
     s = re.match(r"^(I{1,3}|IV)\b\s*(.*)$", rest)
     return date, (ROMAN.index(s[1]) if s else None), (s[2] if s else rest).strip(" -_,")
 
 
 def norm(s: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+    return core.words(s).replace(" ", "")
 
 
 def phish(cfg, date):

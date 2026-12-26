@@ -1,3 +1,4 @@
+import io
 import json
 import shutil
 import subprocess
@@ -5,6 +6,7 @@ import urllib.parse
 
 import pytest
 from conftest import needs_ffmpeg, put, state
+from PIL import Image
 
 from tuneup import artist_photos, audit, backup, core, journal, lyrics, mergeshows, proposals, schedule, soulseek
 
@@ -13,12 +15,21 @@ pytestmark = needs_ffmpeg
 
 # ---------- artist photos ----------
 
+def _jpeg() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(out, "JPEG")
+    return out.getvalue()
+
+
+JPEG = _jpeg()
+
+
 def test_artist_photos_create_only_and_undo(lib, monkeypatch):
     (lib.music_dir / "Other Artist/artist.png").write_bytes(b"mine")
     lib.photo_skip = ["Jam Band"]
     before = state(lib)
     monkeypatch.setattr(artist_photos, "deezer", lambda cfg, name: ("https://img.example/x.jpg", "https://www.deezer.com/artist/1"))
-    monkeypatch.setattr(core, "http", lambda cfg, url, raw=False, **k: b"\xff" * 6000)
+    monkeypatch.setattr(core, "http", lambda cfg, url, raw=False, **k: JPEG + bytes(6000))
     artist_photos.run(lib)
     assert (lib.music_dir / "the band/artist.jpg").exists()
     assert not (lib.music_dir / "Jam Band/artist.jpg").exists()  # skip list
@@ -252,3 +263,19 @@ def test_cli_wires_new_commands(lib, tmp_path, capsys):
         cli.main(["--config", str(path), *args])
     out = capsys.readouterr().out
     assert "tuneup-audit.timer" in out and "baseline accepted" in out
+
+
+def test_backup_never_mirrors_an_unmounted_library(lib, monkeypatch):
+    from types import SimpleNamespace
+    ran = []
+    lib.backup_remote = "remote:Backups"
+    monkeypatch.setattr(backup.shutil, "which", lambda name: name)
+    monkeypatch.setattr(backup.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or SimpleNamespace(returncode=0, stdout=""))
+    monkeypatch.setattr(backup.core, "notify", lambda *a: True)
+    assert backup.run(lib) == 0 and any(str(lib.music_dir) in c for c in ran)
+    ran.clear()
+    empty = lib.music_dir.parent / "unmounted"
+    empty.mkdir()
+    lib.music_dir = empty
+    assert backup.run(lib) == 1
+    assert ran and not any(str(empty) in c for c in ran)

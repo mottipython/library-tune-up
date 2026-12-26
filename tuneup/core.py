@@ -21,6 +21,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import mutagen
+from mutagen.aac import AAC
+from mutagen.id3 import COMM, ID3, TXXX, Frames, TextFrame
+from mutagen.mp3 import BitrateMode
 
 from . import __version__
 
@@ -51,9 +54,34 @@ def clean(s: str, limit: int = 200) -> str:
     return s.encode("utf-8", "ignore")[:limit].decode("utf-8", "ignore").strip(" .") or "_"
 
 
+# Accents on Latin letters, and those left on a space when a spacing accent (the ´ in "Don´t") is decomposed.
+ACCENTS = re.compile(r"(?:(?<=[a-z])|(?<![\w\u0300-\u036f]))[\u0300-\u036f]+")
+# Emoji and ideograph variation selectors, enclosing marks.
+INVISIBLE = re.compile("[\ufe00-\ufe0f\u20d0-\u20f0\U000e0100-\U000e01ef]")
+
+
+def fold(s: str) -> str:
+    """Caseless form without Latin accents or invisible characters; every other script is kept."""
+    s = INVISIBLE.sub("", unicodedata.normalize("NFKD", s or "").casefold())
+    s = "".join(c for c in s if unicodedata.category(c) != "Cf")
+    return unicodedata.normalize("NFC", ACCENTS.sub("", s))
+
+
+def words(s: str) -> str:
+    """Letters and digits of any script, space separated; a name made only of symbols stays itself."""
+    f = fold(s)
+    return " ".join("".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in f).split()) or f.strip()
+
+
 def num(s: str) -> int:
     m = re.match(r"\s*(\d+)", s or "")
     return int(m.group(1)) if m else 0
+
+
+def name_numbers(name: str) -> tuple[int, int]:
+    """(disc or 0, track) of a file name: "2-05 - Song" and "2-05 Song", but not "01-99 Problems", "02-1999" or a date."""
+    m = re.match(r"(\d{1,2})-(?=\d{2,3} - )|([1-9])-(?=\d\d[ ._])", name)
+    return (int(m[1] or m[2]), num(name[m.end():])) if m else (0, num(name))
 
 
 def cell(v) -> str:
@@ -111,10 +139,17 @@ def text(t, key: str) -> str:
     return "; ".join(str(x).strip() for x in v) if v else ""
 
 
+def values(v) -> list[str]:
+    try:
+        return [str(x) for x in v]
+    except TypeError:  # a picture and the like: enough to tell whether it changed, not to rebuild it
+        return [f"<binary {hashlib.sha1(repr(v).encode()).hexdigest()}>"]
+
+
 def snapshot(t) -> dict:
     if t is None or t.tags is None:
         return {}
-    return {k: [str(x) for x in t.tags[k]] for k in sorted(t.tags.keys())}
+    return {k: values(t.tags[k]) for k in sorted(t.tags.keys())}
 
 
 def can_write(t, key: str) -> bool:
@@ -147,7 +182,19 @@ def restore(t, snap: dict) -> None:
         if k not in snap:
             del t.tags[k]
     for k, v in snap.items():
-        t.tags[k] = v
+        if k in t.tags and values(t.tags[k]) == v:
+            continue  # writing the strings back would turn a WMA picture into text
+        kind = k.partition(":")[0]
+        if v and v[0].startswith(("<binary ", "[binary data (")) or \
+                isinstance(t.tags, ID3) and not issubclass(Frames.get(kind, object), TextFrame):
+            print(f"cannot restore {k}, no full copy was saved: {t.filename}")
+        elif isinstance(t.tags, ID3):  # WAV and AIFF have no easy tags
+            rest = k.partition(":")[2]
+            desc, _, lang = rest.rpartition(":")
+            t.tags[k] = COMM(encoding=3, desc=desc, lang=lang, text=v) if kind == "COMM" else \
+                TXXX(encoding=3, desc=rest, text=v) if kind == "TXXX" else Frames[kind](encoding=3, text=v)
+        else:
+            t.tags[k] = v
     t.save()
 
 
@@ -226,6 +273,15 @@ def inside(p, root) -> bool:
         return False
 
 
+def library_path(cfg, p) -> Path:
+    """Absolute, spelled the way music_dir is: in a library reached by a symlink the shell reports the real folder."""
+    for resolve_links in (os.path.abspath, os.path.realpath):
+        full, root = resolve_links(p), resolve_links(cfg.music_dir)
+        if inside(full, root):
+            return Path(cfg.music_dir, os.path.relpath(full, root))
+    return Path(os.path.abspath(p))
+
+
 def album_dirs(cfg):
     return sorted({p.parent for p in walk_audio(cfg.music_dir, [cfg.staging_dir])})
 
@@ -250,11 +306,30 @@ def sha1(path) -> str:
     return h.hexdigest()
 
 
+def decode(path) -> tuple[str, float]:
+    """(MD5 of the decoded audio, seconds that really decode), or ("", 0.0). Counts samples (asetpts), because the
+    header of a cut-off file still claims the full length and timestamps jump over damage in the middle."""
+    r = subprocess.run(["ffmpeg", "-v", "error", "-nostats", "-progress", "pipe:2", "-i", str(path), "-map", "0:a:0",
+                        "-af", "asetpts=N/SR/TB", "-c:a", "pcm_s32le", "-f", "md5", "-"], capture_output=True, text=True)
+    times = re.findall(r"^out_time_us=(\d+)", r.stderr, re.M)
+    if r.returncode or not times or not int(times[-1]):
+        return "", 0.0
+    return r.stdout.strip().removeprefix("MD5="), int(times[-1]) / 1e6
+
+
+def counted_length(t) -> float:
+    """Seconds of audio the header counts, or 0 when it has only an estimate (raw AAC, MP3 without a Xing header)."""
+    info = getattr(t, "info", None)
+    if isinstance(t, AAC) or getattr(info, "bitrate_mode", None) == BitrateMode.UNKNOWN:
+        return 0.0
+    return float(getattr(info, "length", 0) or 0)
+
+
 def audio_md5(path) -> str:
-    """MD5 of the decoded audio, so two copies with different tags still compare equal."""
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-f", "md5", "-"],
-                       capture_output=True, text=True)
-    return r.stdout.strip().removeprefix("MD5=") if r.returncode == 0 else ""
+    """MD5 of the decoded audio, so two copies with different tags still compare equal. "" for a file that does not
+    decode to its full length: two damaged files can share the little that is left."""
+    md5, seconds = decode(path)
+    return md5 if counted_length(read(path)) - seconds <= 1 else ""
 
 
 def fingerprint(path):
@@ -428,7 +503,7 @@ def writer(cfg, kind: str, command: str = ""):
         before = counts(cfg)
         run = Run(cfg, kind, command)
         info = {"id": run.id, "kind": kind, "command": command, "started": time.strftime("%Y-%m-%d %H:%M:%S"),
-                "completed": False}
+                "started_ns": time.time_ns(), "completed": False}
         (run.dir / "run.json").write_text(json.dumps(info, indent=1))
         ok = False
         try:

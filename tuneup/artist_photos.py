@@ -6,16 +6,17 @@ Only creates files, journaled, so undo removes them. Never replaces an existing 
 """
 from __future__ import annotations
 
-import unicodedata
+import io
 import urllib.parse
 from pathlib import Path
+
+from PIL import Image
 
 from . import core
 
 
 def norm(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().casefold()
-    return " ".join(s.replace("&", "and").split())
+    return " ".join(core.fold(s).replace("&", "and").split())
 
 
 def deezer(cfg, name: str):
@@ -51,6 +52,14 @@ def commons(cfg, artist_id: str):
             "https://commons.wikimedia.org/wiki/File:" + urllib.parse.quote(fn.replace(" ", "_")))
 
 
+def is_image(data: bytes) -> bool:
+    try:
+        Image.open(io.BytesIO(data)).verify()
+        return True
+    except Exception:
+        return False
+
+
 def artist_dirs(cfg) -> list[Path]:
     skip = set(cfg.photo_skip)
     return sorted(d for d in cfg.music_dir.iterdir()
@@ -70,7 +79,7 @@ def run(cfg, dry_run=False) -> None:
             if not hit or dry_run:
                 continue
             img = core.http(cfg, hit[0], raw=True)
-            if img and len(img) > 5000 and not any(d.glob("artist.*")):
+            if img and len(img) > 5000 and is_image(img) and not any(d.glob("artist.*")):
                 (d / "artist.jpg").write_bytes(img)
                 w.created(d / "artist.jpg")
                 log.write(f"{core.rel_to(d / 'artist.jpg', cfg.music_dir)}\t{hit[1]}\n")

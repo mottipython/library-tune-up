@@ -2,9 +2,10 @@
 
 find    search slskd per album, keep the best candidate folders       (no downloads)
 run     download scheduler: at most `max_users` peers, stalled peers replaced, 3 tries per album
-verify  each download: decodes, duration matches, FLAC has no lossy-encoder cliff (fake FLAC)
+verify  each download: decodes, duration matches, FLAC has no lossy-encoder cliff (fake FLAC), same recording
 assemble -> proposals/soulseek-swap.tsv with a verdict per track (human approves rows)
-swap    approved `ok` rows: the new file takes the old one's tags and place, the old file goes to staging
+swap    approved `ok` rows, once more proven to be the same recording: the new file takes the old one's tags and
+        place, the old file goes to staging
 """
 from __future__ import annotations
 
@@ -20,10 +21,17 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from . import core
-from .proposals import APPROVED
+from mutagen import apev2
+from mutagen.flac import FLAC
+from mutagen.id3 import ID3, ID3NoHeaderError
 
-SWAP_FIELDS = ["library_path", "new_path", "old_kbps", "format", "quality", "duration_diff", "verdict", "note", "approve"]
+from . import core
+from .mergeshows import same_recording
+from .proposals import APPROVED
+from .replaygain import gain_tags
+
+SWAP_FIELDS = ["library_path", "new_path", "old_kbps", "format", "quality", "duration_diff", "verdict", "same_recording", "note",
+               "approve"]
 NO_COPY = {"replaygain_track_gain", "replaygain_track_peak", "replaygain_album_gain", "replaygain_album_peak",
            "encodedby", "length"}
 
@@ -71,7 +79,9 @@ def queries(artist, album):
         d = m[1]
         return [f"{artist} {d}", f"{artist} {d.replace('-', ' ')}", f"{artist} {d.replace('-', '.')}"], True
     c = re.sub(r"\(.*?\)|\[.*?\]", "", album).strip()
-    return list(dict.fromkeys([f"{artist} {c}", c, f"{artist} {' '.join(c.split()[:2])}"])), False
+    qs = [f"{artist} {c}", c, f"{artist} {' '.join(c.split()[:2])}"]
+    # Soulseek refuses a search without a word of two or more characters that is not an exclusion (-word)
+    return list(dict.fromkeys(q.strip() for q in qs if any(len(w) > 1 and w[0] != "-" for w in q.split()))), False
 
 
 def search(cfg, q, wait=40):
@@ -83,9 +93,11 @@ def search(cfg, q, wait=40):
         time.sleep(3)
         if (api(cfg, "GET", f"/searches/{sid}") or {}).get("isComplete"):
             break
-    rs = api(cfg, "GET", f"/searches/{sid}/responses") or []
+    rs = api(cfg, "GET", f"/searches/{sid}/responses")
     api(cfg, "DELETE", f"/searches/{sid}")
-    return rs if isinstance(rs, list) else []
+    if not isinstance(rs, list):
+        raise core.TuneupError(f"slskd search failed for {q!r}: check that slskd is running and logged in")
+    return rs
 
 
 def norm(s):
@@ -133,25 +145,40 @@ def find(cfg, batch="") -> None:
     want = targets(cfg)
     cands, hold = load(cfg, "cands.json", {}, batch), set(load(cfg, "hold.json", [], batch))
     todo = [k for k in sorted(want, key=lambda k: -len(want[k])) if k not in cands and k not in hold]
+    failed, in_a_row, again = 0, 0, "tuneup soulseek find" + (f" --batch {batch}" if batch else "")
     for n, k in enumerate(todo, 1):
         core.status(cfg, "soulseek find", n, len(todo), k)
         artist, album = want[k][0][3], want[k][0][4]
         qs, live = queries(artist, album)
-        found, tried = [], []
+        found, tried, error = [], [], None
         for q in qs:
             tried.append(q)
-            for r in search(cfg, q):
+            try:
+                responses = search(cfg, q)
+            except core.TuneupError as e:
+                print(e, flush=True)
+                error = e
+                continue
+            for r in responses:
                 found += score(cfg, want[k], r, live)
             found.sort(key=lambda c: (-c[0], -c[1], not c[4], -c[5]))
             if found and found[0][0] >= 0.8 * len(want[k]):
                 break
             time.sleep(4)
+        if error and not found:  # not saved, so the next find searches this album again
+            failed, in_a_row = failed + 1, in_a_row + 1
+            if in_a_row == 3 or api(cfg, "GET", "/application") is None:
+                raise core.TuneupError(f"{error}; then run `{again}` to go on")
+            continue
+        in_a_row = 0
         cands[k] = {"tried": tried, "n": len(want[k]), "live": live,
                     "top": [[c[0], c[1], c[2], c[3], c[4], c[5], c[6],
                              {rel: [v[0]["filename"], v[0]["size"], v[1]] for rel, v in c[7].items()}] for c in found[:6]]}
         save(cfg, "cands.json", cands, batch)
         print(k, len(want[k]), [(c[0], c[3]) for c in found[:3]], flush=True)
     core.status(cfg, "soulseek find", finished=f"soulseek find: {len(cands)} albums searched")
+    if failed:
+        raise core.TuneupError(f"{failed} albums could not be searched; run `{again}` to retry them")
 
 
 def enqueue(cfg, sched, k, idx, cands):
@@ -250,7 +277,9 @@ def verdict(cfg, lib_path: Path, new: Path, live: bool) -> dict:
     pr = probe(new) or {}
     if not pr.get("streams") or "duration" not in pr.get("format", {}):
         return row | {"verdict": "mismatch", "note": "does not decode"}
-    nd = float(pr["format"]["duration"])
+    claimed, nd = core.counted_length(core.read(new)), core.decode(new)[1]
+    if not nd or claimed - nd > 0.5:
+        return row | {"verdict": "mismatch", "note": f"cut off or damaged: {nd:.0f} of {claimed:.0f} s decode"}
     dd = abs(nd - old_len)
     s = pr["streams"][0]
     sus, note = False, ""
@@ -268,7 +297,11 @@ def verdict(cfg, lib_path: Path, new: Path, live: bool) -> dict:
         v = "suspect-transcode"
     elif live and dd > 1.5:
         v = "different-source"
-    return row | {"duration_diff": f"{dd:.2f}", "verdict": v, "note": note}
+    score, why = same_recording(lib_path, new)
+    if v == "ok" and why:
+        v = "not-proven"
+    return row | {"duration_diff": f"{dd:.2f}", "verdict": v, "same_recording": f"no: {why}" if why else f"yes ({score:.3f})",
+                  "note": note}
 
 
 def verify(cfg, batch="") -> None:
@@ -278,19 +311,26 @@ def verify(cfg, batch="") -> None:
     done = load(cfg, "verified.json", {}, batch)
     mp = core.load_manifest(cfg.work_dir)
     for k, e in sched.items():
-        if e["status"] != "done" or k in done:
+        if e["status"] != "done" or k in done and all(r["verdict"] != "missing" for r in done[k]):
             continue
+        files = cands[k]["top"][e["idx"]][7]
         rows = []
-        for rel, (fname, _, _) in cands[k]["top"][e["idx"]][7].items():
+        for (rel, (fname, _, _)), was in zip(files.items(), done.get(k) or [None] * len(files)):
+            if was and was["verdict"] != "missing":
+                rows.append(was)  # may be swapped by now
+                continue
             local = cfg.slskd_downloads / e["folder"].replace("\\", "/").split("/")[-1] / fname.replace("\\", "/").split("/")[-1]
             rows.append(verdict(cfg, core.resolve(cfg.music_dir / rel, mp), local, cands[k]["live"]))  # paths may have moved
         done[k] = rows
         save(cfg, "verified.json", done, batch)
         print(k, sum(r["verdict"] == "ok" for r in rows), "/", len(rows), "ok", flush=True)
+        for r in rows:
+            if r.get("same_recording"):
+                print("   same recording", r["same_recording"], "-", r["library_path"], flush=True)
 
 
 def assemble(cfg, batch="") -> Path:
-    rank = {"ok": 0, "different-source": 1, "suspect-transcode": 2, "mismatch": 3, "missing": 4}
+    rank = {"ok": 0, "not-proven": 1, "different-source": 2, "suspect-transcode": 3, "mismatch": 4, "missing": 5}
     best = {}
     for rows in load(cfg, "verified.json", {}, batch).values():
         for r in rows:
@@ -331,6 +371,33 @@ def retry(cfg) -> str:
     return batch
 
 
+def keep_notes(old: Path, new: Path) -> None:
+    """Give the new file the library file's comments and embedded lyrics, which easy tags do not show in MP3, and
+    remove the peer's comments and ReplayGain."""
+    try:
+        frames = [f for f in ID3(old).values() if f.FrameID in ("COMM", "USLT", "SYLT")
+                  and f.desc not in ("iTunNORM", "iTunSMPB")]  # iTunes loudness and gapless data of the old audio
+    except ID3NoHeaderError:
+        frames = []
+    if new.suffix.lower() == ".flac":
+        f = FLAC(new)
+        for key, kind in (("comment", "COMM"), ("lyrics", "USLT")):
+            texts = [x for fr in frames if fr.FrameID == kind for x in ([fr.text] if isinstance(fr.text, str) else fr.text)]
+            if texts:
+                f[key] = texts
+        f.save()
+        return
+    apev2.delete(new)  # mp3gain keeps its values there
+    tags, gain = gain_tags(new)
+    for k in gain:
+        del tags[k]
+    for kind in ("COMM", "USLT", "SYLT") if any(f.FrameID != "COMM" for f in frames) else ("COMM",):
+        tags.delall(kind)
+    for f in frames:
+        tags.add(f)
+    tags.save(new)
+
+
 def swap(cfg, tsv, dry_run=False) -> None:
     from .embed import pictures, set_pictures
     rows = [r for r in core.read_tsv(tsv) if r.get("approve", "").strip().lower() in APPROVED]
@@ -338,14 +405,21 @@ def swap(cfg, tsv, dry_run=False) -> None:
     if refused:
         raise core.TuneupError(f"{len(refused)} approved rows are not verdict 'ok' (e.g. {refused[0]['library_path']}): "
                                "only verified upgrades are swapped")
+    outside = [r for r in rows if not core.inside(cfg.music_dir / r["library_path"], cfg.music_dir)]
+    if outside:
+        raise core.TuneupError(f"{outside[0]['library_path']} is outside music_dir; nothing was swapped")
     mp = core.load_manifest(cfg.work_dir)
     n = 0
     with core.writer(cfg, "soulseek-swap", f"soulseek swap {tsv}") as run:
         for r in rows:
             old, src = core.resolve(cfg.music_dir / r["library_path"], mp), Path(r["new_path"])
             new = old.with_suffix(src.suffix.lower())
-            if not (old.exists() and src.exists()) or (new != old and new.exists()):
+            if not (old.exists() and src.exists() and run.in_library(old)) or (new != old and new.exists()):
                 print("skip", r["library_path"])
+                continue
+            _, why = same_recording(old, src)  # again, because either file may have changed since verify
+            if why:
+                print(f"skip {r['library_path']}: {why}")
                 continue
             print(("would swap " if dry_run else "swap ") + core.rel_to(old, cfg.music_dir))
             if dry_run:
@@ -361,12 +435,15 @@ def swap(cfg, tsv, dry_run=False) -> None:
                 if k not in NO_COPY and core.can_write(nt, k):
                     nt.tags[k] = v
             nt.save()
-            if old.suffix.lower() in (".mp3", ".flac") and new.suffix.lower() in (".mp3", ".flac") and pictures(old):
+            if old.suffix.lower() == ".mp3" and new.suffix.lower() in (".mp3", ".flac"):
+                keep_notes(old, incoming)
+            if old.suffix.lower() in (".mp3", ".flac") and new.suffix.lower() in (".mp3", ".flac"):
                 set_pictures(incoming, pictures(old))
             staged = run.stage(old, "replaced")
             run.move(incoming, new)
-            if staged.with_suffix(".lrc").exists():
-                run.move(staged.with_suffix(".lrc"), new.with_suffix(".lrc"))
+            for ext in core.SIDECARS:
+                if staged.with_suffix(ext).exists():
+                    run.move(staged.with_suffix(ext), new.with_suffix(ext))
             n += 1
     core.status(cfg, "soulseek swap", finished=f"soulseek swap: {n} tracks upgraded")
     print(f"swapped {n}. Old files are in {cfg.staging_dir / 'replaced'}. Then: tuneup replaygain, tuneup rescan")

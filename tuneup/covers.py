@@ -111,7 +111,7 @@ def from_dated_release(cfg, artist, date):
     q = f'artist:"{artist}" AND (' + " OR ".join(f'"{f}"' for f in forms) + ")"
     res = core.http(cfg, "https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=10&query=" + urllib.parse.quote(q))
     for rg in (res or {}).get("release-groups", []):
-        if any(f in rg["title"] for f in forms):
+        if any(re.search(rf"(?<!\d){re.escape(f)}(?!\d)", rg["title"]) for f in forms):
             img = caa(cfg, rg["id"])
             if img:
                 return img, f"Cover Art Archive: {rg['title']}"
@@ -186,14 +186,22 @@ def fetch(cfg, folders=None, generate_posters=True, dry_run=False) -> None:
                 got = from_dated_release(cfg, artist, date) if date else from_musicbrainz(cfg, artist, tags["album"] or d.name)
             if not got and date and re.sub(r"\W", "", artist.lower()) == "phish":
                 got = from_phishin(cfg, date)
+            art = None
+            if got:
+                try:
+                    art = Image.open(io.BytesIO(got[0])).convert("RGB")
+                except Exception:  # Pillow raises more than OSError, e.g. DecompressionBombError
+                    print(f"not an image, ignored: {got[1]}")
+                    got = None
             if got:
                 found += 1
             elif generate_posters:
                 got = generate(poster_lines(d, tags), artist + d.name), "generated poster"
+                art = Image.open(io.BytesIO(got[0]))
                 made += 1
             print(f"{(got[1] if got else 'none')[:40]:40}  {core.rel_to(d, cfg.music_dir)}", flush=True)
             if got and not dry_run:
-                Image.open(io.BytesIO(got[0])).convert("RGB").save(d / "cover.jpg", "JPEG", quality=92)
+                art.save(d / "cover.jpg", "JPEG", quality=92)
                 run.created(d / "cover.jpg")
                 if got[1] == "generated poster":
                     with open(gen_log, "a", encoding="utf-8") as f:
@@ -252,16 +260,22 @@ def prompts(cfg, folders=None, out=None) -> Path:
     return out
 
 
-def place(cfg, slugs_file, image_dir) -> None:
+def place(cfg, slugs_file, image_dir, dry_run=False) -> None:
     image_dir = Path(image_dir)
     rows = core.read_tsv(slugs_file)
     placed = 0
     with core.writer(cfg, "covers-place", f"covers place {slugs_file}") as run:
         for r in rows:
-            d = cfg.music_dir / r["folder"]
+            d = core.library_path(cfg, cfg.music_dir / r["folder"])
+            if not core.inside(d, cfg.music_dir):
+                print(f"skip (outside music_dir): {r['folder']}")
+                continue
             art = next((p for p in (image_dir / f"{r['slug']}{e}" for e in (".png", ".jpg", ".jpeg", ".webp")) if p.exists()), None)
             if not art or not d.is_dir():
                 print(f"missing    {r['slug'] if not art else r['folder']}")
+                continue
+            if dry_run:
+                print(f"would place {r['folder']}")
                 continue
             S = 1000
             img = ImageOps.fit(Image.open(art).convert("RGB"), (S, S), Image.LANCZOS)

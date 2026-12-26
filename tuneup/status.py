@@ -37,7 +37,7 @@ def snapshot(cfg) -> dict:
         pass
     if cfg.navidrome_db and cfg.navidrome_db.exists():
         try:
-            db = sqlite3.connect(f"file:{cfg.navidrome_db}?mode=ro", uri=True)
+            db = sqlite3.connect(cfg.navidrome_db.resolve().as_uri() + "?mode=ro", uri=True)
             s["tracks"] = db.execute("select count(*) from media_file where missing=0").fetchone()[0]
             db.close()
         except sqlite3.Error:

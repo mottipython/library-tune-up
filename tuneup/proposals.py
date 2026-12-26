@@ -35,7 +35,7 @@ def p_numbers_years(cfg, tracks):
     for (aa, al), ts in albums_of(tracks).items():
         for t in ts:
             if not core.num(t.tags["tracknumber"]):
-                n = core.num(t.path.name)
+                n = core.name_numbers(t.path.name)[1]
                 yield row(t, "tracknumber", str(n) if n else "", "LOW" if n else "", facts(t), "number from file name" if n else "")
         if not any(t.tags["date"] for t in ts):
             for t in ts:

@@ -10,6 +10,7 @@ has its leftovers staged and is removed. Journaled; undo reverses it.
 """
 from __future__ import annotations
 
+import functools
 import re
 import shutil
 import subprocess
@@ -25,12 +26,13 @@ RG = {"replaygain_track_gain", "replaygain_track_peak", "replaygain_album_gain",
 SOURCE = re.compile(r"\s*\((?:\d+(?:st|nd|rd|th) source|source \d+)\)$", re.I)
 
 
-def raw_fp(path) -> list[int]:
+def raw_fp(*source, seconds=90, pcm=None) -> list[int]:
+    """Raw Chromaprint of the first `seconds` (0 = all) of a file, or of `pcm` with its format options as source."""
     if not shutil.which("fpcalc"):
         return []
-    out = subprocess.run(["fpcalc", "-raw", "-length", "90", str(path)], capture_output=True, text=True).stdout
-    m = re.search(r"FINGERPRINT=(.*)", out)
-    return [int(x) for x in m.group(1).split(",") if x] if m else []
+    out = subprocess.run(["fpcalc", "-raw", "-length", str(seconds), *map(str, source)], input=pcm, capture_output=True).stdout
+    m = re.search(rb"FINGERPRINT=(.*)", out)
+    return [int(x) for x in m.group(1).split(b",") if x.strip()] if m else []
 
 
 def similarity(a: list[int], b: list[int]) -> float:
@@ -46,23 +48,66 @@ def similarity(a: list[int], b: list[int]) -> float:
     return best
 
 
+RATE, HOP = 11025, 1365  # Chromaprint works on mono audio at this rate and makes one item per HOP samples
+WINDOW, SHIFT = 81, 24  # items: 10 s, 3 s
+SAME = 0.95  # measured on real music: see playbooks/soulseek.md
+
+
+def same_recording(old, new) -> tuple[float, str]:
+    """(score, "" or why the two files are not proven to be the same recording).
+
+    The score is the share of equal fingerprint bits in the worst 10 seconds of the whole track, so a good average
+    cannot hide a part that differs. Up to 3 s more or less at the start is allowed: the offset is found in whole
+    fingerprint items, and in quarters of an item by leaving out a little of the new file's start."""
+    import numpy as np
+    if not shutil.which("fpcalc"):
+        return 0.0, "fpcalc is not installed, so nothing proves it is the same recording"
+    pcm = [subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(p), "-map", "0:a:0", "-ac", "1", "-ar", str(RATE),
+                           "-f", "s16le", "-"], capture_output=True).stdout for p in (old, new)]
+    if min(map(len, pcm)) < 2 * RATE * 20:
+        return 0.0, "too short to compare (under 20 s)"
+
+    def fingerprint(samples):
+        return np.array(raw_fp("-format", "s16le", "-rate", RATE, "-channels", 1, "-", seconds=0, pcm=samples),
+                        dtype=np.int64).astype(np.uint32)
+    a, best = fingerprint(pcm[0]), (0.0, None)
+    for quarter in range(4):
+        b = fingerprint(pcm[1][2 * (quarter * HOP // 4):])
+        if any(len(np.unique(x)) < max(20, len(x) / 2) for x in (a, b)):  # silence matches any other silence
+            return 0.0, "no usable fingerprint (silent, or left and right cancel out)"
+        for off in range(-SHIFT, SHIFT + 1):
+            x, y = a[max(0, -off):], b[max(0, off):]
+            n = min(len(x), len(y))
+            if n < WINDOW or max(len(a), len(b)) - n > 2 * SHIFT:
+                continue
+            equal = 1 - np.unpackbits((x[:n] ^ y[:n]).view(np.uint8)).reshape(n, 32).mean(axis=1)
+            if equal.mean() > best[0]:
+                best = float(equal.mean()), equal
+    if best[1] is None:
+        return 0.0, "the lengths differ too much"
+    total = np.concatenate([[0], np.cumsum(best[1])])
+    score = float((total[WINDOW:] - total[:-WINDOW]).min() / WINDOW)
+    return score, "" if score >= SAME else f"not proven to be the same recording ({score:.3f}, needs {SAME})"
+
+
 def quality(t) -> tuple:
     return (t.path.suffix.lower() == ".flac", t.kbps)
 
 
 def pair(cfg, main: list, other: list) -> list[dict]:
-    rows, used, cache = [], set(), {}
-    fp = lambda t: cache.setdefault(("fp", t.path), raw_fp(t.path))
-    md5 = lambda t: cache.setdefault(("md5", t.path), core.audio_md5(t.path))
+    rows, used = [], set()
+    fp, md5 = functools.cache(lambda path: raw_fp(path)), functools.cache(lambda path: core.audio_md5(path))
     for a in main:
         best = None
         for b in other:
             if id(b) in used or abs(a.length - b.length) > 1.5:
                 continue
-            if md5(a) and md5(a) == md5(b):
+            if not (md5(a.path) and md5(b.path)):
+                continue  # damaged files prove nothing
+            if md5(a.path) == md5(b.path):
                 best = (b, 1.0, "identical decoded audio")
                 break
-            s = similarity(fp(a), fp(b))
+            s = similarity(fp(a.path), fp(b.path))
             if s > 0.85 and (best is None or s > best[1]):
                 best = (b, s, f"chromaprint {s:.3f}")
         if not best:
@@ -131,6 +176,9 @@ def apply(cfg, tsv, replaygain=True) -> None:
             if not (main.exists() and other.exists() and keep in (main, other)
                     and run.in_library(main) and run.in_library(other)):
                 print(f"skip (files moved or missing): {r['main']}")
+                continue
+            if not (core.audio_md5(main) and core.audio_md5(other)):  # also guards plans written by older versions
+                print(f"skip (damaged, does not decode to its full length): {r['main']} | {r['other']}")
                 continue
             drop = other if keep == main else main
             if keep != main:

@@ -8,11 +8,13 @@ from pathlib import Path
 
 from . import core
 
+CHANGES = ("tags.jsonl", "moves.tsv", "created.tsv", "art.tsv", "gain.jsonl")
+
 
 def runs(cfg) -> list[dict]:
     """All journaled runs, oldest first."""
     out = []
-    for d in sorted((cfg.work_dir / "journal").glob("*")):
+    for d in (cfg.work_dir / "journal").glob("*"):
         info = {"id": d.name, "kind": "?", "dir": d}
         try:
             info |= json.loads((d / "run.json").read_text())
@@ -20,7 +22,14 @@ def runs(cfg) -> list[dict]:
             pass
         info["dir"] = d
         out.append(info)
-    return out
+    return sorted(out, key=started)
+
+
+def started(r: dict) -> tuple:
+    """Sort key: the second in the run id, then the exact time. Older journals have none: they were closed in order."""
+    end = r["dir"] / "after.jsonl"
+    exact = r.get("started_ns") or (end if end.exists() else r["dir"]).stat().st_mtime_ns
+    return r["id"][:15], exact, r["id"]
 
 
 def history(cfg) -> None:
@@ -29,20 +38,39 @@ def history(cfg) -> None:
         print("no runs yet")
     for r in rs:
         state = f"undone by {r['undone_by']}" if r.get("undone_by") else ("" if r.get("completed", True) else "INTERRUPTED")
+        state = state or ("" if any((r["dir"] / name).exists() for name in CHANGES) else "nothing changed")
         print(f"{r['id']:40} {r.get('moves', 0):5} moves {r.get('tag_writes', 0):5} tag writes  {state}")
 
 
 def undoable(cfg) -> list[dict]:
-    return [r for r in runs(cfg) if r["kind"] != "undo" and not r.get("undone_by")]
+    """Runs that changed something (dry runs did not) and are not undone yet."""
+    return [r for r in runs(cfg) if r["kind"] != "undo" and not r.get("undone_by")
+            and any((r["dir"] / name).exists() for name in CHANGES)]
 
 
 def jsonl(path) -> list[dict]:
     return [json.loads(x) for x in core.read_lines(path)]
 
 
+def moves(d: Path) -> list[tuple[Path, Path]]:
+    return [tuple(map(Path, x.split("\t"))) for x in core.read_lines(d / "moves.tsv")]
+
+
+def moved_on(cfg, d: Path) -> dict[Path, Path]:
+    """Files a swap brought in from staging that a later run moved: {where the swap put it: where it is now}."""
+    at = {new: new for old, new in moves(d) if core.is_audio(new) and core.inside(old, cfg.staging_dir)
+          and not core.inside(new, cfg.staging_dir)}
+    rows = [x.split("\t") for x in core.read_lines(cfg.work_dir / "manifest.tsv")] if at else []
+    last = max((i for i, r in enumerate(rows) if r[0] == d.name), default=len(rows))
+    for _, old, new, *_ in rows[last + 1:]:
+        if Path(old) in at:
+            at[Path(new)] = at.pop(Path(old))
+    return {put: now for now, put in at.items() if now != put and now.exists()}
+
+
 def changed_since(cfg, d: Path) -> list[str]:
     """Files the run touched that differ from how the run left them."""
-    mp, out = core.load_manifest(cfg.work_dir), []
+    mp, out = core.load_manifest(cfg.work_dir), [f"moved since: {p} -> {now}" for p, now in moved_on(cfg, d).items()]
     for rec in jsonl(d / "after.jsonl"):
         p = core.resolve(rec["path"], mp)
         if not p.exists():
@@ -69,6 +97,11 @@ def undo_one(cfg, r: dict, force: bool) -> None:
         raise core.TuneupError(f"{r['id']}: files changed after that run, so undoing it could lose later edits:\n  "
                                + "\n  ".join(problems[:30]) + "\nUndo the later runs first, or pass --force.")
     from .embed import restore_art
+    from .replaygain import restore_gain
+    keep = moved_on(cfg, d)
+    stay = {p.with_suffix("") for p in keep}
+    for p, now in keep.items():
+        print(f"warning: left alone, a later run moved it: {now}. The original stays in {cfg.staging_dir}")
     with core.writer(cfg, "undo", f"undo {r['id']}") as run:
         for p in reversed(core.read_lines(d / "created.tsv")):
             p = Path(p)
@@ -77,13 +110,15 @@ def undo_one(cfg, r: dict, force: bool) -> None:
             if core.is_audio(p):
                 run.stage(p, f"undone/{r['id']}")
             else:
-                keep = run.dir / "removed" / core.rel_to(p, cfg.music_dir)
+                rel = core.rel_to(p, cfg.music_dir) if core.inside(p, cfg.music_dir) else p.name
+                keep = core.free_name(run.dir / "removed" / rel)
                 keep.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(p, keep)
                 p.unlink()
         restore_art(run, d)
-        for line in reversed(core.read_lines(d / "moves.tsv")):
-            old, new = map(Path, line.split("\t"))
+        for old, new in reversed(moves(d)):
+            if stay & {old.with_suffix(""), new.with_suffix("")}:
+                continue
             if not new.exists():
                 print(f"skip (not there any more): {new}")
                 continue
@@ -100,6 +135,7 @@ def undo_one(cfg, r: dict, force: bool) -> None:
             run.backup(p)
             core.restore(t, rec["tags"])
             run.writes += 1
+        restore_gain(run, d)
         core.prune([Path(x.split("\t")[1]).parent for x in core.read_lines(d / "moves.tsv")], cfg.music_dir)
     info = json.loads((d / "run.json").read_text()) if (d / "run.json").exists() else {"id": r["id"]}
     info["undone_by"] = run.id

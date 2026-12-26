@@ -36,7 +36,7 @@ lyrics are filled in where the evidence is good.
 | Python 3.11+ | yes | the `tuneup` command |
 | Free disk space | yes | staging holds anything taken out of the library (replaced files): plan for ~10% of the library on the same disk; the work folder is small |
 | ffmpeg + ffprobe | yes | duplicate checks (decoded-audio hash), verifying downloads, tests |
-| fpcalc (Chromaprint) | optional | acoustic fingerprints: identify mystery tracks, prove duplicates, merge shows held twice |
+| fpcalc (Chromaprint) | optional | acoustic fingerprints: identify mystery tracks, prove duplicates, merge shows held twice, swap in Soulseek upgrades |
 | AcoustID API key (free) | optional | look fingerprints up ([get one](https://acoustid.org/new-application)) |
 | rsgain | optional | ReplayGain loudness tags |
 | rclone | optional | offsite backups (any cloud rclone supports) |
@@ -176,9 +176,16 @@ For MP3s below your quality floor (default 256 kbps), `tuneup` can look for bett
   only) and a tuned `slskd.yml`. Forward the listen port, share something back, keep upload slots open.
 - `find` searches per album, `run` downloads from at most `max_users` peers at once and retries
   another peer when one stalls, `verify` checks every file (decodes, duration matches, and FLACs
-  are checked for the high-frequency "cliff" that gives away an MP3 dressed up as FLAC),
-  `assemble` writes `proposals/soulseek-swap.tsv` with a verdict per track. You approve `ok` rows,
-  then `swap` puts the new file in place with the old file's tags and moves the old file to staging.
+  are checked for the high-frequency "cliff" that gives away an MP3 dressed up as FLAC) and compares
+  the audio with your file, `assemble` writes `proposals/soulseek-swap.tsv` with a verdict per track.
+  You approve `ok` rows, then `swap` puts the new file in place with the old file's tags and moves the
+  old file to staging.
+- A download only replaces your file when the audio proves that it is the same recording. The whole
+  track is fingerprinted, and the 10 seconds that match worst decide, so a matching start or a good
+  average is not enough. `verify` prints the result and `assemble` writes it to the `same_recording`
+  column. `swap` compares again just before it copies, and skips the track with a reason if there is
+  any doubt, also when `fpcalc` is missing or a track is under 20 seconds. Nothing overrides this. It
+  is strict on purpose: most other mixes and copies that run at a slightly different speed are refused too.
 - A live track whose length differs by a second or more is usually another taping, not an upgrade:
   it gets the verdict `different-source` and is not swapped.
 - `retry` starts a new batch (in its own folder, earlier batches stay as they were) over everything

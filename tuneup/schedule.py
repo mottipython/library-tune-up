@@ -9,10 +9,12 @@ from __future__ import annotations
 import getpass
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from . import core
 
@@ -23,10 +25,20 @@ def unit_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user"
 
 
+def argv(cfg, *args) -> list[str]:
+    return [sys.executable, "-m", "tuneup", "--config", str(Path(cfg.path or "tuneup.toml").resolve()), *args]
+
+
+def systemd_word(p: str) -> str:
+    if p == "%i":
+        return p
+    escaped = p.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
+    return f'"{escaped}"' if re.search(r"""[\s"';\\]""", p) else escaped
+
+
 def command(cfg, *args) -> str:
-    parts = [sys.executable, "-m", "tuneup", "--config", str(Path(cfg.path or "tuneup.toml").resolve()), *args]
-    parts = [p if p == "%i" else p.replace("%", "%%") for p in parts]  # systemd specifiers
-    return " ".join(f'"{p}"' if " " in p else p for p in parts)
+    program, *rest = map(systemd_word, argv(cfg, *args))
+    return " ".join([program.replace("$$", "$"), *rest])  # systemd expands no variables in the program path
 
 
 def service(desc, cmd, extra=""):
@@ -87,8 +99,9 @@ def install(cfg, dry_run=False, assume_yes=False, inp=input, run=subprocess.run,
     where.mkdir(parents=True, exist_ok=True)
     for name, text in u.items():
         (where / name).write_text(text, encoding="utf-8")
-    run(["systemctl", "--user", "daemon-reload"])
-    run(["systemctl", "--user", "enable", "--now", *timers(u)])
+    for cmd in (["daemon-reload"], ["enable", "--now", *timers(u)]):
+        if run(["systemctl", "--user", *cmd]).returncode:
+            raise core.TuneupError(f"`systemctl --user {' '.join(cmd)}` failed: the timers are not running")
     print("Installed. Check with: tuneup schedule status. Accept today's audit as normal with: tuneup audit --accept")
     if not lingering(run):
         print("Timers only run while you are logged in. To run them while logged out:")
@@ -124,7 +137,8 @@ def notify_failure(cfg, unit: str, run=subprocess.run) -> int:
 
 
 def other_os(cfg, name: str) -> str:
-    backup, audit = command(cfg, "backup"), command(cfg, "audit", "--check")
+    words = argv(cfg, "backup")
+    backup, audit = (subprocess.list2cmdline(argv(cfg, *a)) for a in (["backup"], ["audit", "--check"]))
     if name == "Darwin":
         return f"""On macOS use launchd. Save as ~/Library/LaunchAgents/io.github.mottipython.tuneup-backup.plist:
 
@@ -132,7 +146,7 @@ def other_os(cfg, name: str) -> str:
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>io.github.mottipython.tuneup-backup</string>
-  <key>ProgramArguments</key><array>{''.join(f'<string>{a}</string>' for a in backup.replace('"', '').split(' '))}</array>
+  <key>ProgramArguments</key><array>{''.join(f'<string>{escape(a)}</string>' for a in words)}</array>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>30</integer></dict>
 </dict></plist>
 
