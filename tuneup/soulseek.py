@@ -348,6 +348,9 @@ def swap(cfg, tsv, dry_run=False) -> None:
     if refused:
         raise core.TuneupError(f"{len(refused)} approved rows are not verdict 'ok' (e.g. {refused[0]['library_path']}): "
                                "only verified upgrades are swapped")
+    outside = [r for r in rows if not core.inside(cfg.music_dir / r["library_path"], cfg.music_dir)]
+    if outside:
+        raise core.TuneupError(f"{outside[0]['library_path']} is outside music_dir; nothing was swapped")
     mp = core.load_manifest(cfg.work_dir)
     n = 0
     with core.writer(cfg, "soulseek-swap", f"soulseek swap {tsv}") as run:

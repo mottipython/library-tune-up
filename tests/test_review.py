@@ -33,3 +33,17 @@ def test_replaygain_undo_restores_mp3_and_m4a(lib, tones):
     assert gain()
     journal.undo(lib, last=True, yes=True)
     assert gain() == []
+
+
+def swap_tsv(tmp_path, library_path, new):
+    row = {"library_path": library_path, "new_path": str(new), "verdict": "ok", "approve": "y"}
+    return core.write_tsv(tmp_path / "swap.tsv", [row], list(row))
+
+
+def test_swap_stays_inside_music_dir(lib, tones, tmp_path):
+    from tuneup import soulseek
+    victim = put(tones, tmp_path, "elsewhere/v.mp3", "a", title="keep me")
+    before = victim.read_bytes()
+    with pytest.raises(core.TuneupError):
+        soulseek.swap(lib, swap_tsv(tmp_path, "../elsewhere/v.mp3", tones["c"]))
+    assert victim.read_bytes() == before
