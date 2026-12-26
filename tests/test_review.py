@@ -110,3 +110,17 @@ def test_embed_keeps_the_year_of_id3v23_files(lib, tones, tmp_path):
     tags.save(p, v2_version=3)
     embed.set_pictures(p, [(b"x", "image/jpeg", 3, "")])
     assert "TYER" in ID3(p, translate=False)
+
+
+def test_setup_keeps_other_settings(tmp_path):
+    from tuneup import config, setup
+    (tmp_path / "Music").mkdir()
+    path = tmp_path / "tuneup.toml"
+    path.write_text(f'music_dir = "{tmp_path}/Music"\nstatus_port = 9999\n[backup]\nremote = "r:B"\n'
+                    'secrets = ["keys.txt"]\n[artist_photos.aliases]\n"A B" = "C"\n[lyrics]\nskip_artists = ["X"]\n')
+    before = config.load(path)
+    setup.setup(path, inp=lambda q: "y" if q.startswith("\nOverwrite") else "",
+                run=lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=""), which=lambda t: None)
+    after = config.load(path)
+    for name in ("status_port", "backup_secrets", "photo_aliases", "lyrics_skip_artists", "backup_remote"):
+        assert getattr(after, name) == getattr(before, name), name
