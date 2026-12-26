@@ -260,7 +260,7 @@ def prompts(cfg, folders=None, out=None) -> Path:
     return out
 
 
-def place(cfg, slugs_file, image_dir) -> None:
+def place(cfg, slugs_file, image_dir, dry_run=False) -> None:
     image_dir = Path(image_dir)
     rows = core.read_tsv(slugs_file)
     placed = 0
@@ -273,6 +273,9 @@ def place(cfg, slugs_file, image_dir) -> None:
             art = next((p for p in (image_dir / f"{r['slug']}{e}" for e in (".png", ".jpg", ".jpeg", ".webp")) if p.exists()), None)
             if not art or not d.is_dir():
                 print(f"missing    {r['slug'] if not art else r['folder']}")
+                continue
+            if dry_run:
+                print(f"would place {r['folder']}")
                 continue
             S = 1000
             img = ImageOps.fit(Image.open(art).convert("RGB"), (S, S), Image.LANCZOS)

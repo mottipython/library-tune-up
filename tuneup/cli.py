@@ -173,7 +173,7 @@ def dispatch(a) -> int:
         if a.action == "place":
             if len(a.args) != 2:
                 raise core.TuneupError("usage: tuneup covers place SLUGS.tsv IMAGE_DIR")
-            covers.place(cfg, *a.args)
+            covers.place(cfg, *a.args, dry_run=a.dry_run)
         elif a.action == "prompts":
             covers.prompts(cfg, absolute(a.args))
         else:

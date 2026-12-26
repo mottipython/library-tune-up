@@ -212,3 +212,12 @@ def test_bad_cover_download_does_not_abort_the_run(lib, monkeypatch):
     monkeypatch.setattr(covers, "from_dated_release", lambda *a: None)
     covers.fetch(lib)
     assert (lib.music_dir / "the band/greatest/cover.jpg").exists()
+
+
+def test_covers_place_dry_run_writes_nothing(lib, tmp_path):
+    from tuneup import cli, config
+    toml = tmp_path / "tuneup.toml"
+    toml.write_text(config.dump({"music_dir": lib.music_dir, "work_dir": lib.work_dir, "staging_dir": lib.staging_dir}))
+    tsv, art = slugs(tmp_path, "the band/greatest")
+    cli.main(["--config", str(toml), "covers", "place", str(tsv), str(art), "--dry-run"])
+    assert not (lib.music_dir / "the band/greatest/cover.jpg").exists()
