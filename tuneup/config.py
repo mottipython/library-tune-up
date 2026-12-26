@@ -1,7 +1,9 @@
 """tuneup.toml: where the library, work files and staging live, plus optional services."""
 from __future__ import annotations
 
+import json
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -98,13 +100,17 @@ def load(path=None) -> Config:
 def toml_value(v) -> str:
     if isinstance(v, bool):
         return "true" if v else "false"
-    if isinstance(v, int):
+    if isinstance(v, (int, float)):
         return str(v)
     if isinstance(v, dict):
         return "{" + ", ".join(f"{toml_value(str(k))} = {toml_value(x)}" for k, x in v.items()) + "}"
     if isinstance(v, list):
         return "[" + ", ".join(toml_value(x) for x in v) + "]"
-    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return json.dumps(str(v), ensure_ascii=False).replace("\x7f", "\\u007f")  # a JSON string is a TOML string
+
+
+def toml_key(k: str) -> str:
+    return k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else toml_value(k)
 
 
 def dump(values: dict) -> str:
@@ -115,10 +121,10 @@ def dump(values: dict) -> str:
             continue
         if "." in k:
             t, key = k.split(".", 1)
-            tables.setdefault(t, []).append(f"{key} = {toml_value(v)}")
+            tables.setdefault(t, []).append(f"{toml_key(key)} = {toml_value(v)}")
         else:
-            top.append(f"{k} = {toml_value(v)}")
+            top.append(f"{toml_key(k)} = {toml_value(v)}")
     out = ["# Written by `tuneup setup`. See tuneup.example.toml for every option.", *top]
     for t, lines in tables.items():
-        out += ["", f"[{t}]", *lines]
+        out += ["", f"[{toml_key(t)}]", *lines]
     return "\n".join(out) + "\n"

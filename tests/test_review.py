@@ -433,3 +433,14 @@ def test_folder_arguments_in_a_symlinked_library(lib, monkeypatch, tmp_path):
         cli.main(["--config", str(toml), "covers", "place", str(tsv), str(art)])
         assert (link / show / "cover.jpg").read_bytes() != placed
         (link / show / "cover.jpg").write_bytes(b"old")
+
+
+def test_setup_writes_back_any_valid_setting(tmp_path):
+    import tomllib
+
+    from tuneup import config, setup
+    path = tmp_path / "tuneup.toml"
+    path.write_text('music_dir = "C:\\\\Music"\n[lyrics]\nskip_titles = """jam|\ndrums\\tx"""\n'
+                    '[artist_photos]\n"A B" = "C"\n[artist_photos.aliases]\n"A \\"x\\"" = "\u00e9\\u007f"\n[other]\nx = 1.5\n',
+                    encoding="utf-8")
+    assert tomllib.loads(config.dump(setup.existing(path))) == tomllib.loads(path.read_text(encoding="utf-8"))
