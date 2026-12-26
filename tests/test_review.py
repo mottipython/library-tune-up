@@ -97,3 +97,16 @@ def test_dated_release_needs_the_exact_date(lib, monkeypatch):
     monkeypatch.setattr(covers, "caa", lambda cfg, rgid: b"img")
     assert covers.from_dated_release(lib, "Band", "1977-01-05") is None
     assert covers.from_dated_release(lib, "Band", "1977-11-05")
+
+
+def test_embed_keeps_the_year_of_id3v23_files(lib, tones, tmp_path):
+    from mutagen.id3 import ID3, TYER
+    from tuneup import embed
+    p = tmp_path / "old.mp3"
+    shutil.copy(tones["a"], p)
+    ID3(p).delete()
+    tags = ID3()
+    tags.add(TYER(encoding=1, text="1977"))
+    tags.save(p, v2_version=3)
+    embed.set_pictures(p, [(b"x", "image/jpeg", 3, "")])
+    assert "TYER" in ID3(p, translate=False)

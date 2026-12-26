@@ -56,7 +56,7 @@ def set_pictures(p: Path, pics: list[tuple]) -> None:
         f.save()
         return
     try:
-        tags = ID3(p)
+        tags = ID3(p, translate=False)
     except ID3NoHeaderError:
         tags = ID3()
     tags.delall("APIC")
