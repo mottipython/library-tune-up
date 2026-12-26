@@ -74,7 +74,8 @@ def queries(artist, album):
         return [f"{artist} {d}", f"{artist} {d.replace('-', ' ')}", f"{artist} {d.replace('-', '.')}"], True
     c = re.sub(r"\(.*?\)|\[.*?\]", "", album).strip()
     qs = [f"{artist} {c}", c, f"{artist} {' '.join(c.split()[:2])}"]
-    return list(dict.fromkeys(q.strip() for q in qs if q.strip())), False
+    # Soulseek refuses a search without a word of two or more characters that is not an exclusion (-word)
+    return list(dict.fromkeys(q.strip() for q in qs if any(len(w) > 1 and w[0] != "-" for w in q.split()))), False
 
 
 def search(cfg, q, wait=40):
@@ -89,7 +90,7 @@ def search(cfg, q, wait=40):
     rs = api(cfg, "GET", f"/searches/{sid}/responses")
     api(cfg, "DELETE", f"/searches/{sid}")
     if not isinstance(rs, list):
-        raise core.TuneupError(f"slskd search failed for {q!r}: check that slskd is running, then run this again")
+        raise core.TuneupError(f"slskd search failed for {q!r}: check that slskd is running and logged in")
     return rs
 
 
@@ -138,25 +139,40 @@ def find(cfg, batch="") -> None:
     want = targets(cfg)
     cands, hold = load(cfg, "cands.json", {}, batch), set(load(cfg, "hold.json", [], batch))
     todo = [k for k in sorted(want, key=lambda k: -len(want[k])) if k not in cands and k not in hold]
+    failed, in_a_row, again = 0, 0, "tuneup soulseek find" + (f" --batch {batch}" if batch else "")
     for n, k in enumerate(todo, 1):
         core.status(cfg, "soulseek find", n, len(todo), k)
         artist, album = want[k][0][3], want[k][0][4]
         qs, live = queries(artist, album)
-        found, tried = [], []
+        found, tried, error = [], [], None
         for q in qs:
             tried.append(q)
-            for r in search(cfg, q):
+            try:
+                responses = search(cfg, q)
+            except core.TuneupError as e:
+                print(e, flush=True)
+                error = e
+                continue
+            for r in responses:
                 found += score(cfg, want[k], r, live)
             found.sort(key=lambda c: (-c[0], -c[1], not c[4], -c[5]))
             if found and found[0][0] >= 0.8 * len(want[k]):
                 break
             time.sleep(4)
+        if error and not found:  # not saved, so the next find searches this album again
+            failed, in_a_row = failed + 1, in_a_row + 1
+            if in_a_row == 3 or api(cfg, "GET", "/application") is None:
+                raise core.TuneupError(f"{error}; then run `{again}` to go on")
+            continue
+        in_a_row = 0
         cands[k] = {"tried": tried, "n": len(want[k]), "live": live,
                     "top": [[c[0], c[1], c[2], c[3], c[4], c[5], c[6],
                              {rel: [v[0]["filename"], v[0]["size"], v[1]] for rel, v in c[7].items()}] for c in found[:6]]}
         save(cfg, "cands.json", cands, batch)
         print(k, len(want[k]), [(c[0], c[3]) for c in found[:3]], flush=True)
     core.status(cfg, "soulseek find", finished=f"soulseek find: {len(cands)} albums searched")
+    if failed:
+        raise core.TuneupError(f"{failed} albums could not be searched; run `{again}` to retry them")
 
 
 def enqueue(cfg, sched, k, idx, cands):

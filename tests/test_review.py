@@ -140,7 +140,7 @@ def test_failed_search_is_not_saved_as_no_results(lib, monkeypatch):
     monkeypatch.setattr(core, "http", lambda *a, **k: None)
     monkeypatch.setattr(soulseek.time, "sleep", lambda s: None)
     monkeypatch.setattr(soulseek.time, "time", iter(range(0, 10**6, 100)).__next__)
-    monkeypatch.setattr(soulseek, "targets", lambda cfg: {"a": [("a/1.mp3", "T", 100, "A", "B")]})
+    monkeypatch.setattr(soulseek, "targets", lambda cfg: {"a": [("a/1.mp3", "T", 100, "Artist", "Album")]})
     monkeypatch.setattr(core, "status", lambda *a, **k: None)
     with pytest.raises(core.TuneupError):
         soulseek.find(lib)
@@ -388,3 +388,21 @@ def test_verify_again_keeps_rows_already_judged(lib, tones, tmp_path):
     soulseek.verify(lib)
     rows = soulseek.load(lib, "verified.json", {})["k"]
     assert [(r["library_path"], r["verdict"]) for r in rows] == [("s/1.mp3", "ok"), ("s/2.mp3", "missing")]
+
+
+def test_one_refused_search_does_not_stop_the_others(lib, monkeypatch):
+    from tuneup import soulseek
+    assert soulseek.queries("Beyonce", "4")[0] == ["Beyonce 4"]  # slskd answers 400 to "4"
+    monkeypatch.setattr(soulseek.time, "sleep", lambda s: None)
+    monkeypatch.setattr(soulseek, "targets", lambda cfg: {k: [(f"{k}/1.mp3", "T", 100, "Artist", k)] for k in ("aa", "bb", "cc")})
+    monkeypatch.setattr(soulseek, "api", lambda cfg, method, path, body=None: {})
+
+    def search(cfg, q):
+        if "bb" in q:
+            raise core.TuneupError("refused")
+        return []
+
+    monkeypatch.setattr(soulseek, "search", search)
+    with pytest.raises(core.TuneupError):
+        soulseek.find(lib)
+    assert sorted(soulseek.load(lib, "cands.json", {})) == ["aa", "cc"]
