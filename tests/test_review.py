@@ -577,3 +577,38 @@ def test_undo_restores_formats_without_easy_tags(lib, tones, ext):
     assert tags() != before
     journal.undo(lib, last=True, yes=True)
     assert tags() == before
+
+
+@needs_ffmpeg
+def test_swap_keeps_own_comment_and_lyrics(lib, tones, tmp_path):
+    from mutagen import apev2
+    from mutagen.id3 import COMM, ID3, TXXX, USLT
+
+    from tuneup import journal, soulseek
+
+    def note(p, who, gain="-1.00 dB"):
+        tags = ID3(p)
+        tags.add(COMM(encoding=3, lang="eng", desc="", text=[f"{who} comment"]))
+        tags.add(COMM(encoding=3, lang="eng", desc="iTunNORM", text=[who]))
+        tags.add(USLT(encoding=3, lang="eng", desc="", text=f"{who} lyrics"))
+        tags.add(TXXX(encoding=3, desc="REPLAYGAIN_TRACK_GAIN", text=[gain]))
+        tags.save()
+        ape = apev2.APEv2()
+        ape["REPLAYGAIN_TRACK_GAIN"] = gain
+        ape.save(p)
+
+    peer = put(tones, tmp_path, "dl/1.mp3", "c", title="peer")
+    note(peer, "peer")
+    for n, new in ((1, peer), (2, tones["d"])):
+        p = put(tones, lib.music_dir, f"s/{n}.mp3", "a", title="x")
+        note(p, "own")
+        before = core.sha1(p)
+        soulseek.swap(lib, swap_tsv(tmp_path, f"s/{n}.mp3", new))
+        now = mutagen.File(p.with_suffix(new.suffix))
+        shown = " ".join(f"{k}={v}" for k, v in now.tags.items()).lower()
+        assert "own comment" in shown and "own lyrics" in shown
+        assert "peer" not in shown and "replaygain" not in shown and "itunnorm" not in shown
+        with pytest.raises(apev2.APENoHeaderError):
+            apev2.APEv2(p.with_suffix(new.suffix))
+        journal.undo(lib, last=True, yes=True)
+        assert core.sha1(p) == before

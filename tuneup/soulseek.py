@@ -20,8 +20,13 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
+from mutagen import apev2
+from mutagen.flac import FLAC
+from mutagen.id3 import ID3, ID3NoHeaderError
+
 from . import core
 from .proposals import APPROVED
+from .replaygain import gain_tags
 
 SWAP_FIELDS = ["library_path", "new_path", "old_kbps", "format", "quality", "duration_diff", "verdict", "note", "approve"]
 NO_COPY = {"replaygain_track_gain", "replaygain_track_peak", "replaygain_album_gain", "replaygain_album_peak",
@@ -356,6 +361,33 @@ def retry(cfg) -> str:
     return batch
 
 
+def keep_notes(old: Path, new: Path) -> None:
+    """Give the new file the library file's comments and embedded lyrics, which easy tags do not show in MP3, and
+    remove the peer's comments and ReplayGain."""
+    try:
+        frames = [f for f in ID3(old).values() if f.FrameID in ("COMM", "USLT", "SYLT")
+                  and f.desc not in ("iTunNORM", "iTunSMPB")]  # iTunes loudness and gapless data of the old audio
+    except ID3NoHeaderError:
+        frames = []
+    if new.suffix.lower() == ".flac":
+        f = FLAC(new)
+        for key, kind in (("comment", "COMM"), ("lyrics", "USLT")):
+            texts = [x for fr in frames if fr.FrameID == kind for x in ([fr.text] if isinstance(fr.text, str) else fr.text)]
+            if texts:
+                f[key] = texts
+        f.save()
+        return
+    apev2.delete(new)  # mp3gain keeps its values there
+    tags, gain = gain_tags(new)
+    for k in gain:
+        del tags[k]
+    for kind in ("COMM", "USLT", "SYLT") if any(f.FrameID != "COMM" for f in frames) else ("COMM",):
+        tags.delall(kind)
+    for f in frames:
+        tags.add(f)
+    tags.save(new)
+
+
 def swap(cfg, tsv, dry_run=False) -> None:
     from .embed import pictures, set_pictures
     rows = [r for r in core.read_tsv(tsv) if r.get("approve", "").strip().lower() in APPROVED]
@@ -389,6 +421,8 @@ def swap(cfg, tsv, dry_run=False) -> None:
                 if k not in NO_COPY and core.can_write(nt, k):
                     nt.tags[k] = v
             nt.save()
+            if old.suffix.lower() == ".mp3" and new.suffix.lower() in (".mp3", ".flac"):
+                keep_notes(old, incoming)
             if old.suffix.lower() in (".mp3", ".flac") and new.suffix.lower() in (".mp3", ".flac"):
                 set_pictures(incoming, pictures(old))
             staged = run.stage(old, "replaced")
