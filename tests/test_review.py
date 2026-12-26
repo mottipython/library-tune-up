@@ -324,3 +324,24 @@ def test_names_ignore_invisible_characters():
         assert norm("\u0439") != norm("\u0438"), norm.__module__  # Cyrillic short i keeps its mark
     for norm in (audit.norm_name, live.norm, lyrics.norm, mb.norm):
         assert norm("Don\u00b4t Stop") == norm("Don't Stop"), norm.__module__
+
+
+@needs_ffmpeg
+def test_damaged_download_is_not_ok_and_good_ones_are(tmp_path):
+    from tuneup import soulseek
+    from tuneup.config import Config
+    cfg = Config(music_dir=tmp_path, work_dir=tmp_path / "w", staging_dir=tmp_path / "s")
+    make = lambda name, *args: subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anoisesrc=d=30:a=0.3", *args,
+                                               str(tmp_path / name)], check=True)
+    make("a.flac")
+    make("a.mp3")
+    make("vbr.mp3", "-q:a", "2")
+    make("noxing.mp3", "-q:a", "2", "-write_xing", "0")
+    old, flac, mp3 = tmp_path / "a.mp3", (tmp_path / "a.flac").read_bytes(), (tmp_path / "a.mp3").read_bytes()
+    (tmp_path / "tagged.flac").write_bytes(flac + b"TAG" + bytes(125))
+    for good in ("a.flac", "tagged.flac", "vbr.mp3", "noxing.mp3"):
+        assert soulseek.verdict(cfg, old, tmp_path / good, False)["verdict"] == "ok", good
+    (tmp_path / "hole.flac").write_bytes(flac[: len(flac) // 2] + flac[len(flac) * 6 // 10:])
+    (tmp_path / "short.mp3").write_bytes(mp3[: len(mp3) * 92 // 100])
+    for bad in ("hole.flac", "short.mp3"):
+        assert soulseek.verdict(cfg, old, tmp_path / bad, False)["verdict"] == "mismatch", bad

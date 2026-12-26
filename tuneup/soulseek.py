@@ -20,6 +20,8 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
+from mutagen.mp3 import BitrateMode
+
 from . import core
 from .proposals import APPROVED
 
@@ -227,9 +229,10 @@ def probe(path):
 
 
 def decoded_seconds(path) -> float:
-    """Length of the audio that really decodes: the header of a cut-off download still claims the full length."""
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-f", "null", "-", "-nostats",
-                        "-progress", "pipe:1"], capture_output=True, text=True)
+    """Length of the audio that really decodes: the header of a cut-off download still claims the full length.
+    Counts samples (asetpts), because timestamps jump over damage in the middle of a file."""
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-af", "asetpts=N/SR/TB", "-f", "null",
+                        "-", "-nostats", "-progress", "pipe:1"], capture_output=True, text=True)
     times = [x.partition("=")[2] for x in r.stdout.splitlines() if x.startswith("out_time_us=")]
     return int(times[-1]) / 1e6 if r.returncode == 0 and times and times[-1].isdigit() else 0.0
 
@@ -262,7 +265,9 @@ def verdict(cfg, lib_path: Path, new: Path, live: bool) -> dict:
     if not pr.get("streams") or "duration" not in pr.get("format", {}):
         return row | {"verdict": "mismatch", "note": "does not decode"}
     claimed, nd = float(pr["format"]["duration"]), decoded_seconds(new)
-    if not nd or (new.suffix.lower() == ".flac" and claimed - nd > 0.5):
+    mode = getattr(getattr(core.read(new), "info", None), "bitrate_mode", BitrateMode.UNKNOWN)
+    exact = new.suffix.lower() == ".flac" or mode != BitrateMode.UNKNOWN  # an MP3 without a Xing header only has an estimate
+    if not nd or (exact and claimed - nd > 0.5):
         return row | {"verdict": "mismatch", "note": f"cut off or damaged: {nd:.0f} of {claimed:.0f} s decode"}
     dd = abs(nd - old_len)
     s = pr["streams"][0]
