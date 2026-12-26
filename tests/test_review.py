@@ -300,3 +300,12 @@ def test_track_number_from_disc_prefixed_name(lib, tones):
     tracks, _ = core.scan(lib)
     row = next(r for r in proposals.p_numbers_years(lib, tracks) if r["field"] == "tracknumber")
     assert row["new"] == "5"
+
+
+@needs_ffmpeg
+def test_audio_md5_sees_bits_below_16(tmp_path):
+    hi, lo = tmp_path / "24.flac", tmp_path / "16.flac"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*440*t):d=2:s=48000",
+                    "-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24", str(hi)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(hi), "-sample_fmt", "s16", str(lo)], check=True)
+    assert core.audio_md5(hi) != core.audio_md5(lo)

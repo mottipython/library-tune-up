@@ -264,7 +264,7 @@ def sha1(path) -> str:
 
 def audio_md5(path) -> str:
     """MD5 of the decoded audio, so two copies with different tags still compare equal."""
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-f", "md5", "-"],
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-c:a", "pcm_s32le", "-f", "md5", "-"],
                        capture_output=True, text=True)
     return r.stdout.strip().removeprefix("MD5=") if r.returncode == 0 else ""
 
