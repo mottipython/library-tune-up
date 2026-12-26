@@ -406,3 +406,10 @@ def test_one_refused_search_does_not_stop_the_others(lib, monkeypatch):
     with pytest.raises(core.TuneupError):
         soulseek.find(lib)
     assert sorted(soulseek.load(lib, "cands.json", {})) == ["aa", "cc"]
+
+
+def test_failures_cached_by_older_versions_are_retried(lib, monkeypatch):
+    from tuneup import mb
+    monkeypatch.setattr(mb, "_cache", {"artist?query=x": None})
+    monkeypatch.setattr(core, "http", lambda *a, **k: {"artists": []})
+    assert mb.mb(lib, "artist", query="x") == {"artists": []}

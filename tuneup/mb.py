@@ -36,7 +36,7 @@ def mb(cfg, path: str, **q):
         _cache = json.loads(f.read_text()) if f.exists() else {}
     cache = _cache
     key = path + "?" + urllib.parse.urlencode(sorted(q.items()))
-    if key not in cache:
+    if cache.get(key) is None:  # older versions saved failures as null
         result = core.http(cfg, API + path + "?" + urllib.parse.urlencode(q | {"fmt": "json"}))
         if result is None:
             return None
