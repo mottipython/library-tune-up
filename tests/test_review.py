@@ -358,3 +358,14 @@ def test_replaygain_goes_on_after_a_misnamed_file(lib, tones):
     with pytest.raises(core.TuneupError):
         replaygain.run(lib, [wrong, right])
     assert any("replaygain" in k.lower() for k in mutagen.File(right / "1.mp3").tags.keys())
+
+
+@needs_ffmpeg
+def test_swapping_twice_leaves_staged_originals_alone(lib, tones, tmp_path):
+    from tuneup import soulseek
+    put(tones, lib.music_dir, "s/1.mp3", "a", title="x")
+    tsv = swap_tsv(tmp_path, "s/1.mp3", tones["d"])
+    soulseek.swap(lib, tsv)
+    staged = sorted(p for p in lib.staging_dir.rglob("*") if p.is_file())
+    soulseek.swap(lib, tsv)
+    assert sorted(p for p in lib.staging_dir.rglob("*") if p.is_file()) == staged

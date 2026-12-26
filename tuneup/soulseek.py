@@ -365,7 +365,7 @@ def swap(cfg, tsv, dry_run=False) -> None:
         for r in rows:
             old, src = core.resolve(cfg.music_dir / r["library_path"], mp), Path(r["new_path"])
             new = old.with_suffix(src.suffix.lower())
-            if not (old.exists() and src.exists()) or (new != old and new.exists()):
+            if not (old.exists() and src.exists() and run.in_library(old)) or (new != old and new.exists()):
                 print("skip", r["library_path"])
                 continue
             print(("would swap " if dry_run else "swap ") + core.rel_to(old, cfg.music_dir))
