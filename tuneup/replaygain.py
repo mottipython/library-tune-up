@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from mutagen.id3 import ID3, ID3NoHeaderError, RVA2, TXXX
+from mutagen.id3 import ID3, RVA2, TXXX, ID3NoHeaderError
 from mutagen.mp4 import MP4, MP4FreeForm
 
 from . import core

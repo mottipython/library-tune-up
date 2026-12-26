@@ -1,12 +1,11 @@
 import shutil
 import subprocess
-from pathlib import Path
 
 import mutagen
 import pytest
+from conftest import needs_ffmpeg, put
 
 from tuneup import core
-from conftest import needs_ffmpeg, put
 
 
 @needs_ffmpeg
@@ -101,6 +100,7 @@ def test_dated_release_needs_the_exact_date(lib, monkeypatch):
 
 def test_embed_keeps_the_year_of_id3v23_files(lib, tones, tmp_path):
     from mutagen.id3 import ID3, TYER
+
     from tuneup import embed
     p = tmp_path / "old.mp3"
     shutil.copy(tones["a"], p)
@@ -172,6 +172,7 @@ def test_failed_musicbrainz_request_is_retried(lib, monkeypatch):
 
 def test_undo_works_after_relative_folder_arguments(lib, monkeypatch, tmp_path):
     from PIL import Image
+
     from tuneup import cli, config, embed, journal
     album = lib.music_dir / "Other Artist/Some Album"
     Image.new("RGB", (50, 50), "red").save(album / "cover.jpg")
@@ -240,6 +241,7 @@ def test_folder_parts_with_en_dashes():
 
 def test_systemd_command_survives_odd_paths(lib, tmp_path):
     import shlex
+
     from tuneup import schedule
     lib.path = tmp_path / "Motti's $HOME" / "tuneup.toml"
     words = shlex.split(schedule.command(lib, "backup"))
@@ -249,6 +251,7 @@ def test_systemd_command_survives_odd_paths(lib, tmp_path):
 
 def test_launchd_arguments_keep_spaces(lib, tmp_path):
     import plistlib
+
     from tuneup import schedule
     lib.path = tmp_path / "My Music & more" / "tuneup.toml"
     text = schedule.other_os(lib, "Darwin")
@@ -266,6 +269,7 @@ def test_schedule_install_reports_systemctl_failure(lib, tmp_path):
 
 def test_status_reads_db_with_hash_in_path(lib, tmp_path):
     import sqlite3
+
     from tuneup import status
     lib.navidrome_db = tmp_path / "data #1" / "navidrome.db"
     lib.navidrome_db.parent.mkdir()

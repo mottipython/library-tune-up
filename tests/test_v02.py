@@ -1,12 +1,12 @@
-import json
 import io
+import json
 import shutil
 import subprocess
 import urllib.parse
 
 import pytest
-from PIL import Image
 from conftest import needs_ffmpeg, put, state
+from PIL import Image
 
 from tuneup import artist_photos, audit, backup, core, journal, lyrics, mergeshows, proposals, schedule, soulseek
 
