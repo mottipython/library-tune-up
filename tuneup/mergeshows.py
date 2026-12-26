@@ -10,6 +10,7 @@ has its leftovers staged and is removed. Journaled; undo reverses it.
 """
 from __future__ import annotations
 
+import functools
 import re
 import shutil
 import subprocess
@@ -51,18 +52,19 @@ def quality(t) -> tuple:
 
 
 def pair(cfg, main: list, other: list) -> list[dict]:
-    rows, used, cache = [], set(), {}
-    fp = lambda t: cache.setdefault(("fp", t.path), raw_fp(t.path))
-    md5 = lambda t: cache.setdefault(("md5", t.path), core.audio_md5(t.path))
+    rows, used = [], set()
+    fp, md5 = functools.cache(lambda path: raw_fp(path)), functools.cache(lambda path: core.audio_md5(path))
     for a in main:
         best = None
         for b in other:
             if id(b) in used or abs(a.length - b.length) > 1.5:
                 continue
-            if md5(a) and md5(a) == md5(b):
+            if not (md5(a.path) and md5(b.path)):
+                continue  # damaged files prove nothing
+            if md5(a.path) == md5(b.path):
                 best = (b, 1.0, "identical decoded audio")
                 break
-            s = similarity(fp(a), fp(b))
+            s = similarity(fp(a.path), fp(b.path))
             if s > 0.85 and (best is None or s > best[1]):
                 best = (b, s, f"chromaprint {s:.3f}")
         if not best:
@@ -131,6 +133,9 @@ def apply(cfg, tsv, replaygain=True) -> None:
             if not (main.exists() and other.exists() and keep in (main, other)
                     and run.in_library(main) and run.in_library(other)):
                 print(f"skip (files moved or missing): {r['main']}")
+                continue
+            if not (core.audio_md5(main) and core.audio_md5(other)):  # also guards plans written by older versions
+                print(f"skip (damaged, does not decode to its full length): {r['main']} | {r['other']}")
                 continue
             drop = other if keep == main else main
             if keep != main:

@@ -513,3 +513,37 @@ def test_track_number_is_not_taken_from_titles_or_dates():
     names = {"2-05 - Song": 5, "2-05 Song": 5, "01-05 - Song": 5, "12 - Song": 12, "01-99 Problems": 1, "02-1999": 2,
              "01-02 Medley": 1, "1997-11-22 Jam": 1997, "05-25-77 Jam": 5}
     assert {n: core.num(DISC_PREFIX.sub("", n)) for n in names} == names
+
+
+def damaged(tones, root, rel, seed, keep, **tags):
+    """30 s: 4 s of silence, then noise; all but the first `keep` bytes of audio zeroed."""
+    from mutagen.flac import FLAC
+    p = put(tones, root, rel, "d", **tags)
+    one = "aformat=channel_layouts=mono:sample_rates=44100"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=d=4", "-f", "lavfi", "-i",
+                    f"anoisesrc=d=26:seed={seed}", "-filter_complex", f"[0]{one}[a];[1]{one}[b];[a][b]concat=n=2:v=0:a=1", str(p)],
+                   check=True)
+    f = FLAC(p)
+    f.update(tags)
+    f.save()
+    data = p.read_bytes()
+    start = data.index(b"\xff\xf8", 1000) + keep
+    p.write_bytes(data[:start] + bytes(len(data) - start))
+    return p
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("keep", [0, 500, 5000])
+def test_damaged_files_never_count_as_identical(lib, tones, tmp_path, keep):
+    from tuneup import dupnums, mergeshows, proposals
+    album = "Jam Band \u00b7 2001-04-05 \u00b7 Somewhere"
+    a = damaged(tones, lib.music_dir, "J/A/01 - Song.flac", 3, keep, artist="J", album=album, title="Song", tracknumber="1")
+    b = damaged(tones, lib.music_dir, "J/B/01 - Song.flac", 9, keep, artist="J", album=album + " (source 2)", title="Song", tracknumber="1")
+    assert core.audio_md5(a) == core.audio_md5(b) == ""
+    assert mergeshows.plan(lib) is None
+    row = {"main": "J/A/01 - Song.flac", "other": "J/B/01 - Song.flac", "keep": "J/A/01 - Song.flac", "approve": "y"}
+    mergeshows.apply(lib, core.write_tsv(tmp_path / "old.tsv", [row], list(row)), replaygain=False)
+    assert a.exists() and b.exists()
+    b = b.rename(a.with_name("02 - Song.flac"))
+    assert not list(proposals.p_duplicates(lib, core.scan(lib, [a.parent])[0]))
+    assert not any(i["sub"] for i in dupnums.plan_folder(lib, a.parent))

@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import mutagen
+from mutagen.aac import AAC
+from mutagen.mp3 import BitrateMode
 
 from . import __version__
 
@@ -278,11 +280,30 @@ def sha1(path) -> str:
     return h.hexdigest()
 
 
+def decode(path) -> tuple[str, float]:
+    """(MD5 of the decoded audio, seconds that really decode), or ("", 0.0). Counts samples (asetpts), because the
+    header of a cut-off file still claims the full length and timestamps jump over damage in the middle."""
+    r = subprocess.run(["ffmpeg", "-v", "error", "-nostats", "-progress", "pipe:2", "-i", str(path), "-map", "0:a:0",
+                        "-af", "asetpts=N/SR/TB", "-c:a", "pcm_s32le", "-f", "md5", "-"], capture_output=True, text=True)
+    times = re.findall(r"^out_time_us=(\d+)", r.stderr, re.M)
+    if r.returncode or not times or not int(times[-1]):
+        return "", 0.0
+    return r.stdout.strip().removeprefix("MD5="), int(times[-1]) / 1e6
+
+
+def counted_length(t) -> float:
+    """Seconds of audio the header counts, or 0 when it has only an estimate (raw AAC, MP3 without a Xing header)."""
+    info = getattr(t, "info", None)
+    if isinstance(t, AAC) or getattr(info, "bitrate_mode", None) == BitrateMode.UNKNOWN:
+        return 0.0
+    return float(getattr(info, "length", 0) or 0)
+
+
 def audio_md5(path) -> str:
-    """MD5 of the decoded audio, so two copies with different tags still compare equal."""
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-c:a", "pcm_s32le", "-f", "md5", "-"],
-                       capture_output=True, text=True)
-    return r.stdout.strip().removeprefix("MD5=") if r.returncode == 0 else ""
+    """MD5 of the decoded audio, so two copies with different tags still compare equal. "" for a file that does not
+    decode to its full length: two damaged files can share the little that is left."""
+    md5, seconds = decode(path)
+    return md5 if counted_length(read(path)) - seconds <= 1 else ""
 
 
 def fingerprint(path):
