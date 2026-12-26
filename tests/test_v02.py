@@ -270,7 +270,7 @@ def test_backup_never_mirrors_an_unmounted_library(lib, monkeypatch):
     ran = []
     lib.backup_remote = "remote:Backups"
     monkeypatch.setattr(backup.shutil, "which", lambda name: name)
-    monkeypatch.setattr(backup.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or SimpleNamespace(returncode=0))
+    monkeypatch.setattr(backup.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or SimpleNamespace(returncode=0, stdout=""))
     monkeypatch.setattr(backup.core, "notify", lambda *a: True)
     assert backup.run(lib) == 0 and any(str(lib.music_dir) in c for c in ran)
     ran.clear()

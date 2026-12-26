@@ -36,6 +36,13 @@ def run(cfg, dry_run=False, skip_music=False) -> int:
         dest = join(remote, name)
         rclone("sync", str(src), dest, "--backup-dir", f"{dest}-old/{day}", *extra, name=name)
 
+    def work_folder_is_real() -> bool:
+        """An unmounted drive leaves a fresh work folder, without the journal the backup already has."""
+        if any((cfg.work_dir / "journal").glob("*")):
+            return True
+        r = subprocess.run(["rclone", "lsf", "--max-depth", "1", join(remote, "tuneup-work/journal")], capture_output=True, text=True)
+        return r.returncode == 3 or r.returncode == 0 and not r.stdout.strip()  # 3: no such folder on the remote
+
     if cfg.navidrome_db and cfg.navidrome_db.exists():
         snap = cfg.work_dir / "navidrome-db"
         snap.mkdir(parents=True, exist_ok=True)
@@ -44,7 +51,10 @@ def run(cfg, dry_run=False, skip_music=False) -> int:
             src.backup(dst)
         src.close()
     core.status(cfg, "backup", 0, 3, "work folder")
-    mirror(cfg.work_dir, "tuneup-work", "--exclude", "soulseek/**")
+    if work_folder_is_real():
+        mirror(cfg.work_dir, "tuneup-work", "--exclude", "soulseek/**")
+    else:
+        fails.append(f"work folder (no journal in {cfg.work_dir}, and the backup has one or cannot be read: is the drive mounted?)")
     if not skip_music:
         core.status(cfg, "backup", 1, 3, "music (the long one)")
         if next(core.walk_audio(cfg.music_dir), None):

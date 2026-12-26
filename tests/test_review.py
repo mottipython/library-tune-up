@@ -501,7 +501,7 @@ def test_backup_copies_db_with_hash_in_path(lib, tmp_path, monkeypatch):
     db.commit()
     db.close()
     monkeypatch.setattr(backup.shutil, "which", lambda name: name)
-    monkeypatch.setattr(backup.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0))
+    monkeypatch.setattr(backup.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, stdout=""))
     assert backup.run(lib) == 0
     copy = sqlite3.connect(lib.work_dir / "navidrome-db/navidrome.db")
     assert copy.execute("select count(*) from media_file").fetchone() == (0,)
@@ -686,3 +686,26 @@ def test_forced_undo_of_a_swap_leaves_a_file_moved_later_alone(lib, tones, tmp_p
     assert "left alone" in capsys.readouterr().out
     assert sorted(p.name for p in (lib.music_dir / "s").iterdir()) == ["01 - One.flac", "01 - One.lrc", "2.lrc", "2.mp3"]
     assert (lib.staging_dir / "replaced/s/1.mp3").exists()
+
+
+@pytest.mark.parametrize("code, listing, journal, mirrored", [
+    (0, "20260101-000000-covers/\n", False, False),  # the backup has a journal, this folder does not
+    (1, "", False, False),  # the remote cannot be read
+    (3, "", False, True),  # first backup
+    (0, "20260101-000000-covers/\n", True, True)])
+def test_backup_never_mirrors_a_fresh_work_folder(lib, monkeypatch, code, listing, journal, mirrored):
+    from tuneup import backup
+    if journal:
+        with core.writer(lib, "covers"):
+            pass
+    lib.backup_remote, ran = "remote:Backups", []
+
+    def rclone(cmd, **k):
+        ran.append(cmd)
+        return subprocess.CompletedProcess(cmd, *((code, listing) if cmd[1] == "lsf" else (0, "")))
+
+    monkeypatch.setattr(backup.shutil, "which", lambda name: name)
+    monkeypatch.setattr(backup.subprocess, "run", rclone)
+    assert backup.run(lib) == (0 if mirrored else 1)
+    assert any(c[1] == "sync" and c[2] == str(lib.work_dir) for c in ran) == mirrored
+    assert any(c[1] == "sync" and c[2] == str(lib.music_dir) for c in ran)
