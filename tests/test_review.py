@@ -262,3 +262,17 @@ def test_schedule_install_reports_systemctl_failure(lib, tmp_path):
     with pytest.raises(core.TuneupError):
         schedule.install(lib, assume_yes=True, system=lambda: "Linux", where=tmp_path / "units",
                          run=lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, stdout="yes"))
+
+
+def test_status_reads_db_with_hash_in_path(lib, tmp_path):
+    import sqlite3
+    from tuneup import status
+    lib.navidrome_db = tmp_path / "data #1" / "navidrome.db"
+    lib.navidrome_db.parent.mkdir()
+    db = sqlite3.connect(lib.navidrome_db)
+    db.execute("create table media_file (missing int)")
+    db.execute("insert into media_file values (0)")
+    db.commit()
+    db.close()
+    assert status.snapshot(lib).get("tracks") == 1
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("data")) == ["data #1"]
