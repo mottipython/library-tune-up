@@ -313,3 +313,14 @@ def test_audio_md5_sees_bits_below_16(tmp_path):
                     "-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24", str(hi)], check=True)
     subprocess.run(["ffmpeg", "-v", "error", "-i", str(hi), "-sample_fmt", "s16", str(lo)], check=True)
     assert core.audio_md5(hi) != core.audio_md5(lo)
+
+
+def test_names_ignore_invisible_characters():
+    from tuneup import artist_photos, audit, live, lyrics, mb
+    for norm in (artist_photos.norm, audit.norm_name, live.norm, lyrics.norm, mb.norm):
+        assert norm("\u2764\ufe0f") != norm("\u2600\ufe0f"), norm.__module__  # heart, sun
+        assert norm("I \u2764\ufe0f U") == norm("I \u2764 U"), norm.__module__
+        assert norm("Fo\u00ado\u200b") == norm("Foo"), norm.__module__
+        assert norm("\u0439") != norm("\u0438"), norm.__module__  # Cyrillic short i keeps its mark
+    for norm in (audit.norm_name, live.norm, lyrics.norm, mb.norm):
+        assert norm("Don\u00b4t Stop") == norm("Don't Stop"), norm.__module__

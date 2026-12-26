@@ -51,10 +51,17 @@ def clean(s: str, limit: int = 200) -> str:
     return s.encode("utf-8", "ignore")[:limit].decode("utf-8", "ignore").strip(" .") or "_"
 
 
+# Accents on Latin letters, and those left on a space when a spacing accent (the ´ in "Don´t") is decomposed.
+ACCENTS = re.compile(r"(?:(?<=[a-z])|(?<![\w\u0300-\u036f]))[\u0300-\u036f]+")
+# Emoji and ideograph variation selectors, enclosing marks.
+INVISIBLE = re.compile("[\ufe00-\ufe0f\u20d0-\u20f0\U000e0100-\U000e01ef]")
+
+
 def fold(s: str) -> str:
-    """Caseless form without Latin accents; every other script is kept."""
-    s = unicodedata.normalize("NFKD", s or "").casefold()
-    return unicodedata.normalize("NFC", re.sub(r"(?<=[a-z])[\u0300-\u036f]+", "", s))
+    """Caseless form without Latin accents or invisible characters; every other script is kept."""
+    s = INVISIBLE.sub("", unicodedata.normalize("NFKD", s or "").casefold())
+    s = "".join(c for c in s if unicodedata.category(c) != "Cf")
+    return unicodedata.normalize("NFC", ACCENTS.sub("", s))
 
 
 def words(s: str) -> str:
