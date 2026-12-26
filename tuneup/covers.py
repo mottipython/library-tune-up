@@ -190,7 +190,7 @@ def fetch(cfg, folders=None, generate_posters=True, dry_run=False) -> None:
             if got:
                 try:
                     art = Image.open(io.BytesIO(got[0])).convert("RGB")
-                except OSError:
+                except Exception:  # Pillow raises more than OSError, e.g. DecompressionBombError
                     print(f"not an image, ignored: {got[1]}")
                     got = None
             if got:

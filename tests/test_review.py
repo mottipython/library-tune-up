@@ -457,3 +457,21 @@ def test_embed_keeps_the_year_of_id3v22_files(tones, tmp_path):
     embed.set_pictures(p, [(b"x", "image/jpeg", 3, "")])
     tags = ID3(p, translate=False)
     assert tags.version[1] == 3 and "TYER" in tags
+
+
+def test_cover_with_absurd_size_does_not_abort_the_run(lib, monkeypatch):
+    import io
+    import struct
+
+    from PIL import Image
+
+    from tuneup import covers
+    out = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(out, "BMP")
+    bomb = bytearray(out.getvalue())
+    bomb[18:26] = struct.pack("<ii", 10**6, 10**6)
+    lib.musicbrainz_contact = "x@example.invalid"
+    monkeypatch.setattr(covers, "from_musicbrainz", lambda *a: (bytes(bomb), "Cover Art Archive: x"))
+    monkeypatch.setattr(covers, "from_dated_release", lambda *a: None)
+    covers.fetch(lib)
+    assert (lib.music_dir / "the band/greatest/cover.jpg").exists()
