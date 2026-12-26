@@ -635,3 +635,16 @@ def test_undo_last_takes_the_newest_run_within_a_second(lib, monkeypatch):
     assert [r["kind"] for r in journal.runs(lib)] == kinds
     journal.undo(lib, last=True, yes=True)
     assert not (lib.music_dir / "4.txt").exists() and (lib.music_dir / "3.txt").exists()
+
+
+def test_undo_last_skips_dry_runs(lib):
+    from tuneup import covers, journal
+    covers.fetch(lib)
+    assert list(lib.music_dir.rglob("cover.jpg"))
+    covers.fetch(lib, dry_run=True)
+    with core.writer(lib, "embed-covers"):
+        pass
+    journal.undo(lib, last=True, yes=True)
+    assert not list(lib.music_dir.rglob("cover.jpg"))
+    with pytest.raises(core.TuneupError):
+        journal.undo(lib, last=True, yes=True)

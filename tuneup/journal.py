@@ -38,11 +38,14 @@ def history(cfg) -> None:
         print("no runs yet")
     for r in rs:
         state = f"undone by {r['undone_by']}" if r.get("undone_by") else ("" if r.get("completed", True) else "INTERRUPTED")
+        state = state or ("" if any((r["dir"] / name).exists() for name in CHANGES) else "nothing changed")
         print(f"{r['id']:40} {r.get('moves', 0):5} moves {r.get('tag_writes', 0):5} tag writes  {state}")
 
 
 def undoable(cfg) -> list[dict]:
-    return [r for r in runs(cfg) if r["kind"] != "undo" and not r.get("undone_by")]
+    """Runs that changed something (dry runs did not) and are not undone yet."""
+    return [r for r in runs(cfg) if r["kind"] != "undo" and not r.get("undone_by")
+            and any((r["dir"] / name).exists() for name in CHANGES)]
 
 
 def jsonl(path) -> list[dict]:
