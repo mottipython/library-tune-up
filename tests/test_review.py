@@ -89,3 +89,11 @@ def test_non_latin_names_stay_distinct():
         assert norm("が") != norm("か"), norm.__module__
         assert norm("Motörhead") == norm("MOTORHEAD"), norm.__module__
     assert mb.sim("椎名林檎", "宇多田ヒカル") < 0.5
+
+
+def test_dated_release_needs_the_exact_date(lib, monkeypatch):
+    from tuneup import covers
+    monkeypatch.setattr(core, "http", lambda cfg, url, **k: {"release-groups": [{"id": "x", "title": "Live 11/5/77"}]})
+    monkeypatch.setattr(covers, "caa", lambda cfg, rgid: b"img")
+    assert covers.from_dated_release(lib, "Band", "1977-01-05") is None
+    assert covers.from_dated_release(lib, "Band", "1977-11-05")

@@ -111,7 +111,7 @@ def from_dated_release(cfg, artist, date):
     q = f'artist:"{artist}" AND (' + " OR ".join(f'"{f}"' for f in forms) + ")"
     res = core.http(cfg, "https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=10&query=" + urllib.parse.quote(q))
     for rg in (res or {}).get("release-groups", []):
-        if any(f in rg["title"] for f in forms):
+        if any(re.search(rf"(?<!\d){re.escape(f)}(?!\d)", rg["title"]) for f in forms):
             img = caa(cfg, rg["id"])
             if img:
                 return img, f"Cover Art Archive: {rg['title']}"
