@@ -195,3 +195,11 @@ def test_undo_removes_created_file_outside_music(lib, tmp_path):
         run.created(out)
     journal.undo(lib, last=True, yes=True)
     assert not out.exists()
+
+
+def test_error_page_is_not_saved_as_artist_photo(lib, monkeypatch):
+    from tuneup import artist_photos
+    monkeypatch.setattr(artist_photos, "deezer", lambda cfg, name: ("https://img.example/x", "src"))
+    monkeypatch.setattr(core, "http", lambda *a, **k: b"<html>quota exceeded</html>" * 300)
+    artist_photos.run(lib)
+    assert not list(lib.music_dir.rglob("artist.jpg"))

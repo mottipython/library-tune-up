@@ -1,9 +1,11 @@
 import json
+import io
 import shutil
 import subprocess
 import urllib.parse
 
 import pytest
+from PIL import Image
 from conftest import needs_ffmpeg, put, state
 
 from tuneup import artist_photos, audit, backup, core, journal, lyrics, mergeshows, proposals, schedule, soulseek
@@ -13,12 +15,21 @@ pytestmark = needs_ffmpeg
 
 # ---------- artist photos ----------
 
+def _jpeg() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(out, "JPEG")
+    return out.getvalue()
+
+
+JPEG = _jpeg()
+
+
 def test_artist_photos_create_only_and_undo(lib, monkeypatch):
     (lib.music_dir / "Other Artist/artist.png").write_bytes(b"mine")
     lib.photo_skip = ["Jam Band"]
     before = state(lib)
     monkeypatch.setattr(artist_photos, "deezer", lambda cfg, name: ("https://img.example/x.jpg", "https://www.deezer.com/artist/1"))
-    monkeypatch.setattr(core, "http", lambda cfg, url, raw=False, **k: b"\xff" * 6000)
+    monkeypatch.setattr(core, "http", lambda cfg, url, raw=False, **k: JPEG + bytes(6000))
     artist_photos.run(lib)
     assert (lib.music_dir / "the band/artist.jpg").exists()
     assert not (lib.music_dir / "Jam Band/artist.jpg").exists()  # skip list
