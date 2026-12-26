@@ -236,3 +236,12 @@ def test_soulseek_dry_run_never_downloads(lib, monkeypatch, tmp_path):
 def test_folder_parts_with_en_dashes():
     from tuneup import live
     assert live.folder_parts("1977\u201305\u201308 Cornell") == ("1977-05-08", None, "Cornell")
+
+
+def test_systemd_command_survives_odd_paths(lib, tmp_path):
+    import shlex
+    from tuneup import schedule
+    lib.path = tmp_path / "Motti's $HOME" / "tuneup.toml"
+    words = shlex.split(schedule.command(lib, "backup"))
+    assert str(lib.path) in [w.replace("$$", "$") for w in words]
+    assert "$$HOME" in schedule.command(lib, "backup")

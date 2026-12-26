@@ -9,6 +9,7 @@ from __future__ import annotations
 import getpass
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -23,10 +24,19 @@ def unit_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user"
 
 
+def argv(cfg, *args) -> list[str]:
+    return [sys.executable, "-m", "tuneup", "--config", str(Path(cfg.path or "tuneup.toml").resolve()), *args]
+
+
+def systemd_word(p: str) -> str:
+    if p == "%i":
+        return p
+    escaped = p.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
+    return f'"{escaped}"' if re.search(r"""[\s"';\\]""", p) else escaped
+
+
 def command(cfg, *args) -> str:
-    parts = [sys.executable, "-m", "tuneup", "--config", str(Path(cfg.path or "tuneup.toml").resolve()), *args]
-    parts = [p if p == "%i" else p.replace("%", "%%") for p in parts]  # systemd specifiers
-    return " ".join(f'"{p}"' if " " in p else p for p in parts)
+    return " ".join(map(systemd_word, argv(cfg, *args)))
 
 
 def service(desc, cmd, extra=""):
