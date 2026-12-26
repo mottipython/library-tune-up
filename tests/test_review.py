@@ -292,3 +292,11 @@ def test_replaygain_failure_is_an_error(lib, monkeypatch):
     monkeypatch.setattr(replaygain.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "boom"))
     with pytest.raises(core.TuneupError):
         replaygain.run(lib, [lib.music_dir / "the band/greatest"])
+
+
+def test_track_number_from_disc_prefixed_name(lib, tones):
+    from tuneup import proposals
+    put(tones, lib.music_dir, "x/y/2-05 - Song.mp3", "a", artist="X", album="Y", title="Song")
+    tracks, _ = core.scan(lib)
+    row = next(r for r in proposals.p_numbers_years(lib, tracks) if r["field"] == "tracknumber")
+    assert row["new"] == "5"
