@@ -39,7 +39,7 @@ def run(cfg, dry_run=False, skip_music=False) -> int:
     if cfg.navidrome_db and cfg.navidrome_db.exists():
         snap = cfg.work_dir / "navidrome-db"
         snap.mkdir(parents=True, exist_ok=True)
-        src = sqlite3.connect(f"file:{cfg.navidrome_db}?mode=ro", uri=True)
+        src = sqlite3.connect(cfg.navidrome_db.resolve().as_uri() + "?mode=ro", uri=True)
         with sqlite3.connect(snap / "navidrome.db") as dst:
             src.backup(dst)
         src.close()

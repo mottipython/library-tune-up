@@ -487,3 +487,22 @@ def test_systemd_program_path_keeps_its_dollar(lib, tmp_path, monkeypatch):
     lib.path = tmp_path / "$x.toml"
     monkeypatch.setattr(schedule.sys, "executable", "/opt/a$b/python")
     assert schedule.command(lib, "backup").startswith("/opt/a$b/python ") and "/$$x.toml" in schedule.command(lib, "backup")
+
+
+def test_backup_copies_db_with_hash_in_path(lib, tmp_path, monkeypatch):
+    import sqlite3
+
+    from tuneup import backup
+    lib.backup_remote = "remote:Backups"
+    lib.navidrome_db = tmp_path / "data #1" / "navidrome.db"
+    lib.navidrome_db.parent.mkdir()
+    db = sqlite3.connect(lib.navidrome_db)
+    db.execute("create table media_file (missing int)")
+    db.commit()
+    db.close()
+    monkeypatch.setattr(backup.shutil, "which", lambda name: name)
+    monkeypatch.setattr(backup.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0))
+    assert backup.run(lib) == 0
+    copy = sqlite3.connect(lib.work_dir / "navidrome-db/navidrome.db")
+    assert copy.execute("select count(*) from media_file").fetchone() == (0,)
+    copy.close()
