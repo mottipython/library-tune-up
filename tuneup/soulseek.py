@@ -378,8 +378,9 @@ def swap(cfg, tsv, dry_run=False) -> None:
                 set_pictures(incoming, pictures(old))
             staged = run.stage(old, "replaced")
             run.move(incoming, new)
-            if staged.with_suffix(".lrc").exists():
-                run.move(staged.with_suffix(".lrc"), new.with_suffix(".lrc"))
+            for ext in core.SIDECARS:
+                if staged.with_suffix(ext).exists():
+                    run.move(staged.with_suffix(ext), new.with_suffix(ext))
             n += 1
     core.status(cfg, "soulseek swap", finished=f"soulseek swap: {n} tracks upgraded")
     print(f"swapped {n}. Old files are in {cfg.staging_dir / 'replaced'}. Then: tuneup replaygain, tuneup rescan")

@@ -63,3 +63,11 @@ def test_covers_place_stays_inside_music_dir(lib, tmp_path):
     (tmp_path / "elsewhere").mkdir()
     covers.place(lib, *slugs(tmp_path, "../elsewhere"))
     assert not (tmp_path / "elsewhere/cover.jpg").exists()
+
+
+def test_swap_keeps_plain_lyrics(lib, tones, tmp_path):
+    from tuneup import soulseek
+    put(tones, lib.music_dir, "s/1.mp3", "a", title="x")
+    (lib.music_dir / "s/1.txt").write_text("words")
+    soulseek.swap(lib, swap_tsv(tmp_path, "s/1.mp3", tones["c"]))
+    assert (lib.music_dir / "s/1.txt").exists()
