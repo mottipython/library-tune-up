@@ -444,3 +444,16 @@ def test_setup_writes_back_any_valid_setting(tmp_path):
                     '[artist_photos]\n"A B" = "C"\n[artist_photos.aliases]\n"A \\"x\\"" = "\u00e9\\u007f"\n[other]\nx = 1.5\n',
                     encoding="utf-8")
     assert tomllib.loads(config.dump(setup.existing(path))) == tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+def test_embed_keeps_the_year_of_id3v22_files(tones, tmp_path):
+    from mutagen.id3 import ID3
+
+    from tuneup import embed
+    p = tmp_path / "old.mp3"
+    shutil.copy(tones["a"], p)
+    ID3(p).delete()
+    p.write_bytes(b"ID3\x02\x00\x00\x00\x00\x00\x0b" + b"TYE\x00\x00\x05\x001977" + p.read_bytes())
+    embed.set_pictures(p, [(b"x", "image/jpeg", 3, "")])
+    tags = ID3(p, translate=False)
+    assert tags.version[1] == 3 and "TYER" in tags

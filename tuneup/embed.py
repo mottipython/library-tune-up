@@ -62,7 +62,7 @@ def set_pictures(p: Path, pics: list[tuple]) -> None:
     tags.delall("APIC")
     for data, mime, ptype, desc in pics:
         tags.add(APIC(encoding=3, mime=mime, type=ptype, desc=desc, data=data))
-    tags.save(p, v2_version=tags.version[1] if tags.version[1] in (3, 4) else 4)
+    tags.save(p, v2_version=4 if tags.version[1] == 4 else 3)  # mutagen loads v2.2 frames as v2.3 ones
 
 
 def save_art(run: core.Run, p: Path, pics: list[tuple]) -> None:
