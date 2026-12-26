@@ -223,6 +223,14 @@ def probe(path):
         return None
 
 
+def decoded_seconds(path) -> float:
+    """Length of the audio that really decodes: the header of a cut-off download still claims the full length."""
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-f", "null", "-", "-nostats",
+                        "-progress", "pipe:1"], capture_output=True, text=True)
+    times = [x.partition("=")[2] for x in r.stdout.splitlines() if x.startswith("out_time_us=")]
+    return int(times[-1]) / 1e6 if r.returncode == 0 and times and times[-1].isdigit() else 0.0
+
+
 def cliff(path, dur):
     """(drop in dB, frequency) of the sharpest high-frequency cutoff: lossy encoders leave one at 15-19.5 kHz."""
     import numpy as np
@@ -250,7 +258,9 @@ def verdict(cfg, lib_path: Path, new: Path, live: bool) -> dict:
     pr = probe(new) or {}
     if not pr.get("streams") or "duration" not in pr.get("format", {}):
         return row | {"verdict": "mismatch", "note": "does not decode"}
-    nd = float(pr["format"]["duration"])
+    claimed, nd = float(pr["format"]["duration"]), decoded_seconds(new)
+    if not nd or (new.suffix.lower() == ".flac" and claimed - nd > 0.5):
+        return row | {"verdict": "mismatch", "note": f"cut off or damaged: {nd:.0f} of {claimed:.0f} s decode"}
     dd = abs(nd - old_len)
     s = pr["streams"][0]
     sus, note = False, ""
