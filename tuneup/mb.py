@@ -37,7 +37,10 @@ def mb(cfg, path: str, **q):
     cache = _cache
     key = path + "?" + urllib.parse.urlencode(sorted(q.items()))
     if key not in cache:
-        cache[key] = core.http(cfg, API + path + "?" + urllib.parse.urlencode(q | {"fmt": "json"}))
+        result = core.http(cfg, API + path + "?" + urllib.parse.urlencode(q | {"fmt": "json"}))
+        if result is None:
+            return None
+        cache[key] = result
         if len(cache) % 20 == 0:
             save_cache(cfg)
     return cache[key]

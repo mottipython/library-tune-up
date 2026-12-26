@@ -159,3 +159,12 @@ def test_verify_rechecks_missing_downloads(lib, tmp_path):
     shutil.copy(lib.music_dir / "the band/greatest/track_01.mp3", tmp_path / "dl/y/1.mp3")
     soulseek.verify(lib)
     assert soulseek.load(lib, "verified.json", {})["k"][0]["verdict"] == "ok"
+
+
+def test_failed_musicbrainz_request_is_retried(lib, monkeypatch):
+    from tuneup import mb
+    replies = iter([None, {"artists": []}])
+    monkeypatch.setattr(mb, "_cache", {})
+    monkeypatch.setattr(core, "http", lambda *a, **k: next(replies))
+    assert mb.mb(lib, "artist", query="x") is None
+    assert mb.mb(lib, "artist", query="x") == {"artists": []}
