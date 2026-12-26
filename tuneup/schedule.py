@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from . import core
 
@@ -134,7 +135,8 @@ def notify_failure(cfg, unit: str, run=subprocess.run) -> int:
 
 
 def other_os(cfg, name: str) -> str:
-    backup, audit = command(cfg, "backup"), command(cfg, "audit", "--check")
+    words = argv(cfg, "backup")
+    backup, audit = (subprocess.list2cmdline(argv(cfg, *a)) for a in (["backup"], ["audit", "--check"]))
     if name == "Darwin":
         return f"""On macOS use launchd. Save as ~/Library/LaunchAgents/io.github.mottipython.tuneup-backup.plist:
 
@@ -142,7 +144,7 @@ def other_os(cfg, name: str) -> str:
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>io.github.mottipython.tuneup-backup</string>
-  <key>ProgramArguments</key><array>{''.join(f'<string>{a}</string>' for a in backup.replace('"', '').split(' '))}</array>
+  <key>ProgramArguments</key><array>{''.join(f'<string>{escape(a)}</string>' for a in words)}</array>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>30</integer></dict>
 </dict></plist>
 

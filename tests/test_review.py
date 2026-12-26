@@ -245,3 +245,12 @@ def test_systemd_command_survives_odd_paths(lib, tmp_path):
     words = shlex.split(schedule.command(lib, "backup"))
     assert str(lib.path) in [w.replace("$$", "$") for w in words]
     assert "$$HOME" in schedule.command(lib, "backup")
+
+
+def test_launchd_arguments_keep_spaces(lib, tmp_path):
+    import plistlib
+    from tuneup import schedule
+    lib.path = tmp_path / "My Music & more" / "tuneup.toml"
+    text = schedule.other_os(lib, "Darwin")
+    plist = text[text.index("<?xml"): text.index("</plist>") + 8]
+    assert str(lib.path) in plistlib.loads(plist.encode())["ProgramArguments"]
