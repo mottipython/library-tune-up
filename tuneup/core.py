@@ -22,6 +22,7 @@ from pathlib import Path
 
 import mutagen
 from mutagen.aac import AAC
+from mutagen.id3 import COMM, ID3, TXXX, Frames, TextFrame
 from mutagen.mp3 import BitrateMode
 
 from . import __version__
@@ -132,10 +133,17 @@ def text(t, key: str) -> str:
     return "; ".join(str(x).strip() for x in v) if v else ""
 
 
+def values(v) -> list[str]:
+    try:
+        return [str(x) for x in v]
+    except TypeError:  # a picture and the like: enough to tell whether it changed, not to rebuild it
+        return [f"<binary {hashlib.sha1(repr(v).encode()).hexdigest()}>"]
+
+
 def snapshot(t) -> dict:
     if t is None or t.tags is None:
         return {}
-    return {k: [str(x) for x in t.tags[k]] for k in sorted(t.tags.keys())}
+    return {k: values(t.tags[k]) for k in sorted(t.tags.keys())}
 
 
 def can_write(t, key: str) -> bool:
@@ -168,7 +176,19 @@ def restore(t, snap: dict) -> None:
         if k not in snap:
             del t.tags[k]
     for k, v in snap.items():
-        t.tags[k] = v
+        if k in t.tags and values(t.tags[k]) == v:
+            continue  # writing the strings back would turn a WMA picture into text
+        kind = k.partition(":")[0]
+        if v and v[0].startswith(("<binary ", "[binary data (")) or \
+                isinstance(t.tags, ID3) and not issubclass(Frames.get(kind, object), TextFrame):
+            print(f"cannot restore {k}, no full copy was saved: {t.filename}")
+        elif isinstance(t.tags, ID3):  # WAV and AIFF have no easy tags
+            rest = k.partition(":")[2]
+            desc, _, lang = rest.rpartition(":")
+            t.tags[k] = COMM(encoding=3, desc=desc, lang=lang, text=v) if kind == "COMM" else \
+                TXXX(encoding=3, desc=rest, text=v) if kind == "TXXX" else Frames[kind](encoding=3, text=v)
+        else:
+            t.tags[k] = v
     t.save()
 
 

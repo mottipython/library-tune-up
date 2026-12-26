@@ -547,3 +547,33 @@ def test_damaged_files_never_count_as_identical(lib, tones, tmp_path, keep):
     b = b.rename(a.with_name("02 - Song.flac"))
     assert not list(proposals.p_duplicates(lib, core.scan(lib, [a.parent])[0]))
     assert not any(i["sub"] for i in dupnums.plan_folder(lib, a.parent))
+
+
+@pytest.mark.skipif(not shutil.which("rsgain"), reason="rsgain not installed")
+@pytest.mark.parametrize("ext", ["wav", "aiff", "wma", "wv"])
+def test_undo_restores_formats_without_easy_tags(lib, tones, ext):
+    from mutagen import apev2, asf, id3
+
+    from tuneup import journal, replaygain
+    p = lib.music_dir / f"rg/1.{ext}"
+    p.parent.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(tones["d"]), str(p)], check=True)
+    f = mutagen.File(p)
+    if f.tags is None:
+        f.add_tags()
+    if ext == "wma":
+        f["Title"], f["WM/Picture"] = "T", [asf.ASFByteArrayAttribute(b"\x00picture")]
+    elif ext == "wv":
+        f["Title"], f["Cover Art (Front)"] = "T", apev2.APEValue(b"x.jpg\x00\xff\xd8", apev2.BINARY)
+    else:
+        for frame in (id3.TIT2(encoding=1, text="T"), id3.COMM(encoding=3, lang="eng", desc="a:b", text=["c"]),
+                      id3.TXXX(encoding=3, desc="REPLAYGAIN_TRACK_GAIN", text=["-9.00 dB"]),
+                      id3.APIC(encoding=3, mime="image/jpeg", type=3, desc="", data=b"picture")):
+            f.tags.add(frame)
+    f.save()
+    tags = lambda: {k: repr(v) for k, v in mutagen.File(p).tags.items()}
+    before = tags()
+    replaygain.run(lib, [p.parent])
+    assert tags() != before
+    journal.undo(lib, last=True, yes=True)
+    assert tags() == before
