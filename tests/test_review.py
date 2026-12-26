@@ -71,3 +71,12 @@ def test_swap_keeps_plain_lyrics(lib, tones, tmp_path):
     (lib.music_dir / "s/1.txt").write_text("words")
     soulseek.swap(lib, swap_tsv(tmp_path, "s/1.mp3", tones["c"]))
     assert (lib.music_dir / "s/1.txt").exists()
+
+
+def test_swap_does_not_keep_peer_artwork(lib, tones, tmp_path):
+    from tuneup import embed, soulseek
+    put(tones, lib.music_dir, "s/1.mp3", "a", title="x")
+    peer = put(tones, tmp_path, "dl/1.mp3", "c")
+    embed.set_pictures(peer, [(b"peer art", "image/jpeg", 3, "")])
+    soulseek.swap(lib, swap_tsv(tmp_path, "s/1.mp3", peer))
+    assert embed.pictures(lib.music_dir / "s/1.mp3") == []

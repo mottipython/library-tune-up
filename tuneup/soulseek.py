@@ -374,7 +374,7 @@ def swap(cfg, tsv, dry_run=False) -> None:
                 if k not in NO_COPY and core.can_write(nt, k):
                     nt.tags[k] = v
             nt.save()
-            if old.suffix.lower() in (".mp3", ".flac") and new.suffix.lower() in (".mp3", ".flac") and pictures(old):
+            if old.suffix.lower() in (".mp3", ".flac") and new.suffix.lower() in (".mp3", ".flac"):
                 set_pictures(incoming, pictures(old))
             staged = run.stage(old, "replaced")
             run.move(incoming, new)
