@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import re
 import time
-import unicodedata
 from collections import Counter, defaultdict
 
 from . import core
@@ -16,9 +15,8 @@ UNKNOWN = re.compile(r"^(unknown.*|untitled|)$", re.I)
 
 
 def norm_name(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s or "").lower()
-    s = re.sub(r"^the\s+|\s*(&|and)\s*", " ", s)
-    return re.sub(r"[^a-z0-9]+", "", s)
+    s = re.sub(r"^the\s+|\s*(&|and)\s*", " ", core.fold(s))
+    return core.words(s).replace(" ", "")
 
 
 def albums_of(tracks):

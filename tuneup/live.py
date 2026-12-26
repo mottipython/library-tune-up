@@ -42,7 +42,7 @@ def folder_parts(name: str):
 
 
 def norm(s: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+    return core.words(s).replace(" ", "")
 
 
 def phish(cfg, date):

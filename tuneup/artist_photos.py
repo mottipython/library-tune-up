@@ -6,7 +6,6 @@ Only creates files, journaled, so undo removes them. Never replaces an existing 
 """
 from __future__ import annotations
 
-import unicodedata
 import urllib.parse
 from pathlib import Path
 
@@ -14,8 +13,7 @@ from . import core
 
 
 def norm(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().casefold()
-    return " ".join(s.replace("&", "and").split())
+    return " ".join(core.fold(s).replace("&", "and").split())
 
 
 def deezer(cfg, name: str):

@@ -7,7 +7,6 @@ Never overwrites; each new file is journaled, so undo removes it. Resumable via 
 from __future__ import annotations
 
 import re
-import unicodedata
 import urllib.parse
 
 from . import core
@@ -16,9 +15,8 @@ API = "https://lrclib.net/api/"
 
 
 def norm(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().casefold()
-    s = re.sub(r"\s*[\(\[].*?[\)\]]", "", s.replace("&", "and"))
-    return " ".join(re.sub(r"[^\w ]", " ", s).split())
+    s = core.fold(s).replace("&", "and")
+    return core.words(re.sub(r"\s*[\(\[].*?[\)\]]", "", s) or s)
 
 
 def find(cfg, artist, title, album, length, live):

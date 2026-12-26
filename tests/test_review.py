@@ -80,3 +80,12 @@ def test_swap_does_not_keep_peer_artwork(lib, tones, tmp_path):
     embed.set_pictures(peer, [(b"peer art", "image/jpeg", 3, "")])
     soulseek.swap(lib, swap_tsv(tmp_path, "s/1.mp3", peer))
     assert embed.pictures(lib.music_dir / "s/1.mp3") == []
+
+
+def test_non_latin_names_stay_distinct():
+    from tuneup import artist_photos, audit, live, lyrics, mb
+    for norm in (artist_photos.norm, audit.norm_name, live.norm, lyrics.norm, mb.norm):
+        assert norm("Кино") != norm("Алиса"), norm.__module__
+        assert norm("が") != norm("か"), norm.__module__
+        assert norm("Motörhead") == norm("MOTORHEAD"), norm.__module__
+    assert mb.sim("椎名林檎", "宇多田ヒカル") < 0.5

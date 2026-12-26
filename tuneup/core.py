@@ -51,6 +51,18 @@ def clean(s: str, limit: int = 200) -> str:
     return s.encode("utf-8", "ignore")[:limit].decode("utf-8", "ignore").strip(" .") or "_"
 
 
+def fold(s: str) -> str:
+    """Caseless form without Latin accents; every other script is kept."""
+    s = unicodedata.normalize("NFKD", s or "").casefold()
+    return unicodedata.normalize("NFC", re.sub(r"(?<=[a-z])[\u0300-\u036f]+", "", s))
+
+
+def words(s: str) -> str:
+    """Letters and digits of any script, space separated; a name made only of symbols stays itself."""
+    f = fold(s)
+    return " ".join("".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in f).split()) or f.strip()
+
+
 def num(s: str) -> int:
     m = re.match(r"\s*(\d+)", s or "")
     return int(m.group(1)) if m else 0

@@ -4,7 +4,6 @@ from __future__ import annotations
 import difflib
 import json
 import re
-import unicodedata
 import urllib.parse
 from collections import defaultdict
 from pathlib import Path
@@ -19,9 +18,8 @@ IDS = ["musicbrainz_trackid", "musicbrainz_releasetrackid", "musicbrainz_albumid
 
 
 def norm(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s or "").lower().replace("’", "'")
-    s = re.sub(r"\(.*?\)|\[.*?\]", "", s)
-    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+    s = core.fold(s)
+    return core.words(re.sub(r"\(.*?\)|\[.*?\]", "", s) or s)
 
 
 def sim(a: str, b: str) -> float:
