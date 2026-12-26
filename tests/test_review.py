@@ -146,3 +146,16 @@ def test_failed_search_is_not_saved_as_no_results(lib, monkeypatch):
         soulseek.find(lib)
     assert soulseek.load(lib, "cands.json", {}) == {}
     assert all(q.strip() for q in soulseek.queries("A", "")[0])
+
+
+def test_verify_rechecks_missing_downloads(lib, tmp_path):
+    from tuneup import soulseek
+    lib.slskd_downloads = tmp_path / "dl"
+    top = [[1, 0, "x\\y", "u", True, 0, 0, {"the band/greatest/track_01.mp3": ["x\\y\\1.mp3", 1, 0]}]]
+    soulseek.save(lib, "cands.json", {"k": {"top": top, "live": False}})
+    soulseek.save(lib, "sched.json", {"k": {"status": "done", "idx": 0, "folder": "x\\y"}})
+    soulseek.verify(lib)
+    (tmp_path / "dl/y").mkdir(parents=True)
+    shutil.copy(lib.music_dir / "the band/greatest/track_01.mp3", tmp_path / "dl/y/1.mp3")
+    soulseek.verify(lib)
+    assert soulseek.load(lib, "verified.json", {})["k"][0]["verdict"] == "ok"

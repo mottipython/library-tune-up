@@ -291,7 +291,7 @@ def verify(cfg, batch="") -> None:
     done = load(cfg, "verified.json", {}, batch)
     mp = core.load_manifest(cfg.work_dir)
     for k, e in sched.items():
-        if e["status"] != "done" or k in done:
+        if e["status"] != "done" or k in done and all(r["verdict"] != "missing" for r in done[k]):
             continue
         rows = []
         for rel, (fname, _, _) in cands[k]["top"][e["idx"]][7].items():
