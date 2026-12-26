@@ -231,3 +231,8 @@ def test_soulseek_dry_run_never_downloads(lib, monkeypatch, tmp_path):
     monkeypatch.setattr(soulseek, "run", lambda *a: ran.append(a))
     cli.main(["--config", str(toml), "soulseek", "run", "--dry-run"])
     assert not ran
+
+
+def test_folder_parts_with_en_dashes():
+    from tuneup import live
+    assert live.folder_parts("1977\u201305\u201308 Cornell") == ("1977-05-08", None, "Cornell")

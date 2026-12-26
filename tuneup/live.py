@@ -18,8 +18,12 @@ ROMAN = ["", "I", "II", "III", "IV", "V"]
 _relisten: dict = {}
 
 
+def plain_dashes(name: str) -> str:
+    return re.sub(r"[‐-―]", "-", name or "")
+
+
 def show_date(name: str) -> str | None:
-    name = re.sub(r"[‐-―]", "-", name or "")
+    name = plain_dashes(name)
     m = DATE.search(name)
     if m:
         return f"{m[1]}-{m[2]}-{m[3]}"
@@ -32,6 +36,7 @@ def show_date(name: str) -> str | None:
 
 def folder_parts(name: str):
     """-> (date, set number or None, leftover text) for a dated folder name, else None."""
+    name = plain_dashes(name)
     date = show_date(name)
     if not date:
         return None
